@@ -139,7 +139,7 @@ export async function POST(request: Request) {
         'Duration: ' + created.duration_seconds + ' seconds',
       ].filter(Boolean).join('\n');
       const { error: noteError } = await ctx.supabase.from('contact_notes').insert({
-        contact_id: contactId, user_id: auditUserId, note_text: note,
+        account_id: ctx.accountId, contact_id: contactId, user_id: auditUserId, note_text: note,
       });
       if (noteError) console.warn('[api/v1/calls] call saved but contact note failed:', noteError);
     }
