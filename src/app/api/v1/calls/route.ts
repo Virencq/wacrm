@@ -7,6 +7,7 @@ import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, okList, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import { findOrCreateContact, resolveAuditUserId, ContactError } from '@/lib/api/v1/contacts';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
+import { parseListParams, keysetFilter, buildPage, isUuid } from '@/lib/api/v1/pagination';
 
 const STATUSES = ['completed', 'no_answer', 'busy', 'failed', 'cancelled'] as const;
 
@@ -25,8 +26,7 @@ export async function GET(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'calls:read');
     const url = new URL(request.url);
-    const rawLimit = Number(url.searchParams.get('limit') ?? 50);
-    const limit = Number.isInteger(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 50;
+    const { limit, cursor } = parseListParams(request);
     const status = url.searchParams.get('status');
     if (status && !STATUSES.includes(status as (typeof STATUSES)[number])) {
       return fail('bad_request', "'status' is not supported", 400);
@@ -36,16 +36,21 @@ export async function GET(request: Request) {
       .select('id, contact_id, provider, provider_call_id, status, outcome, summary, transcript, duration_seconds, started_at, ended_at, metadata, created_at, contacts(id, phone, name, company)')
       .eq('account_id', ctx.accountId)
       .order('created_at', { ascending: false })
-      .limit(limit);
+      .order('id', { ascending: false })
+      .limit(limit + 1);
     if (status) query = query.eq('status', status);
     const contactId = url.searchParams.get('contact_id');
+    if (contactId && !isUuid(contactId)) return fail('bad_request', "'contact_id' must be a UUID", 400);
     if (contactId) query = query.eq('contact_id', contactId);
+    const keyset = keysetFilter(cursor);
+    if (keyset) query = query.or(keyset);
     const { data, error } = await query;
     if (error) {
       console.error('[api/v1/calls] list error:', error);
       return fail('internal', 'Failed to list call records', 500);
     }
-    return okList(data ?? [], null);
+    const { items, nextCursor } = buildPage((data ?? []) as Array<{ id: string; created_at: string }>, limit);
+    return okList(items, nextCursor);
   } catch (err) {
     return toApiErrorResponse(err);
   }
