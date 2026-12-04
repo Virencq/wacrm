@@ -12,6 +12,7 @@ import {
   parseContactCsv,
   type ParsedContactRow,
 } from '@/lib/contacts/parse-contact-csv';
+import { parseContactXlsx } from '@/lib/contacts/parse-contact-xlsx';
 import {
   assignImportedContactTags,
   resolveImportTagIds,
@@ -170,12 +171,32 @@ export function ImportModal({
     setFile(selected);
     setResult(null);
 
-    const text = await selected.text();
+    let parsed;
+    try {
+      const extension = selected.name.toLowerCase().split('.').pop();
+      if (extension === 'xlsx') {
+        parsed = await parseContactXlsx(selected);
+      } else if (extension === 'csv') {
+        parsed = parseContactCsv(await selected.text());
+      } else {
+        throw new Error('Choose an .xlsx Excel workbook or a .csv file.');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not read this file.';
+      toast.error(message);
+      setFile(null);
+      setParsedRows([]);
+      setHasTagsColumn(false);
+      setHasCompanyColumn(false);
+      setTagColorByKey(new Map());
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
     const {
       rows,
       hasTagsColumn: csvHasTags,
       hasCompanyColumn: csvHasCompany,
-    } = parseContactCsv(text);
+    } = parsed;
 
     if (rows.length === 0) {
       toast.error(t('toastNoValidRows'));
@@ -496,7 +517,7 @@ export function ImportModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,text/csv"
+            accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={handleFileChange}
             className="hidden"
           />
