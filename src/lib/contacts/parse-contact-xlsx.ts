@@ -61,7 +61,7 @@ async function readZipEntry(bytes: Uint8Array, entry: ZipEntry): Promise<Uint8Ar
     throw new Error('Your browser does not support XLSX decompression. Save the workbook as CSV and import that file instead.');
   }
   try {
-    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));
+    const stream = new Blob([compressed.buffer.slice(compressed.byteOffset, compressed.byteOffset + compressed.byteLength) as ArrayBuffer]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));
     const expanded = new Uint8Array(await new Response(stream).arrayBuffer());
     if (expanded.byteLength !== entry.uncompressedSize || expanded.byteLength > MAX_EXPANDED_BYTES) throw new Error('XLSX entry size check failed.');
     return expanded;
@@ -95,7 +95,8 @@ function columnIndex(reference: string): number {
 }
 
 function csvCell(value: string): string {
-  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
+  const normalized = value.replace(/[\r\n]+/g, ' ');
+  return /[",]/.test(normalized) ? '"' + normalized.replace(/"/g, '""') + '"' : normalized;
 }
 
 /** Reads the first worksheet of a standard .xlsx workbook in the browser. */
