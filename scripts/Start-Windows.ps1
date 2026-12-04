@@ -1,0 +1,30 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param([int]$Port = 3000, [switch]$Build)
+$ErrorActionPreference = 'Stop'
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+Set-Location $RepoRoot
+$envFile = Join-Path $RepoRoot '.env.local'
+if (-not (Test-Path $envFile)) { throw "Missing .env.local. Run .\scripts\Setup-Windows.ps1 first." }
+
+$envText = Get-Content $envFile -Raw
+foreach ($key in @('NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','ENCRYPTION_KEY','META_APP_SECRET')) {
+    $m = [regex]::Match($envText, "(?m)^$key=(.*)$")
+    if (-not $m.Success -or [string]::IsNullOrWhiteSpace($m.Groups[1].Value) -or $m.Groups[1].Value -match 'your-|placeholder|example') {
+        throw "Missing or placeholder value for $key in .env.local."
+    }
+}
+if (-not (Test-Path (Join-Path $RepoRoot 'node_modules'))) { throw "Dependencies missing. Run .\scripts\Setup-Windows.ps1." }
+$version = [version]((& node --version).Trim().TrimStart('v'))
+if ($version -lt [version]'22.12.0') { throw "WACRM requires Node.js 22.12.0 or newer." }
+
+$env:HOSTNAME = '127.0.0.1'
+$env:PORT = "$Port"
+if ($Build -or -not (Test-Path (Join-Path $RepoRoot '.next\BUILD_ID'))) {
+    Write-Host "Building WACRM..." -ForegroundColor Cyan
+    npm run build
+    if ($LASTEXITCODE -ne 0) { throw "Build failed: exit code $LASTEXITCODE" }
+}
+Write-Host "WACRM listening at http://127.0.0.1:$Port. Keep this window open; Ctrl+C stops the app." -ForegroundColor Green
+npm run start -- --hostname 127.0.0.1 --port $Port
+exit $LASTEXITCODE
