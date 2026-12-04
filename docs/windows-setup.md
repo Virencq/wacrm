@@ -1,0 +1,97 @@
+# Native Windows hosting with Supabase Cloud
+
+This setup runs the WACRM Next.js application directly on Windows 10/11 or Windows Server. It does not require Docker or WSL. Supabase Cloud remains responsible for PostgreSQL, authentication, Row Level Security, Storage and Realtime.
+
+## Architecture and prerequisites
+
+- Windows host: WACRM application.
+- Supabase Cloud: managed database and backend services.
+- Browser and integrations: connect to WACRM over HTTPS.
+- Meta WhatsApp Cloud API: sends webhook events to WACRM's public HTTPS endpoint.
+
+The Windows host must be powered on and connected to the internet for the CRM and webhook endpoint to be available. Supabase retains the data while the Windows host is offline.
+
+Install:
+1. Windows 10/11 or Windows Server.
+2. Node.js 22.12.0 or newer and npm.
+3. Git (or download the repository ZIP).
+4. A Supabase Cloud project.
+5. Meta App credentials if WhatsApp integration is required.
+
+## 1. Download
+
+In PowerShell:
+
+    New-Item -ItemType Directory -Force C:\Apps | Out-Null
+    Set-Location C:\Apps
+    git clone https://github.com/Virencq/wacrm.git
+    Set-Location .\wacrm
+
+Alternatively, download the ZIP from the GitHub repository and extract it to C:\Apps\wacrm.
+
+## 2. Configure environment variables
+
+Run the setup script:
+
+    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+    .\scripts\Setup-Windows.ps1
+
+It creates .env.local from the example template if the file does not already exist, opens it in Notepad, validates required values and runs npm ci. It never overwrites an existing .env.local.
+
+In Supabase Dashboard, copy the Project URL, anon/publishable key and service-role/secret key. Fill these values in .env.local:
+
+- NEXT_PUBLIC_SUPABASE_URL
+- NEXT_PUBLIC_SUPABASE_ANON_KEY
+- SUPABASE_SERVICE_ROLE_KEY
+- ENCRYPTION_KEY
+- META_APP_SECRET
+
+Generate a unique 32-byte encryption key (64 hexadecimal characters) in PowerShell:
+
+    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+
+Keep .env.local private. Never commit it or expose the service-role key to browser code. Back up ENCRYPTION_KEY securely: changing it makes previously encrypted WhatsApp credentials unreadable.
+
+## 3. Apply database migrations
+
+The schema in supabase/migrations is required before first use. From the repository root:
+
+    npx supabase login
+    npx supabase link --project-ref YOUR_PROJECT_REF
+    npx supabase db push
+
+The project reference is the subdomain in the Supabase project URL. The CLI will request the database password. Review pending migrations before confirming and apply the complete migration sequence. Do not run only the initial migration.
+
+## 4. Build and start
+
+    .\scripts\Start-Windows.ps1
+
+The script builds the production app if no build exists and starts it bound to 127.0.0.1 on port 3000. Open http://127.0.0.1:3000.
+
+Other options:
+
+    .\scripts\Start-Windows.ps1 -Port 3100
+    .\scripts\Start-Windows.ps1 -Build
+
+Keep the PowerShell window open. Press Ctrl+C to stop WACRM.
+
+## 5. Remote access and WhatsApp webhook
+
+The app binds to loopback by default and is not publicly reachable. For remote access and Meta webhooks, configure a stable HTTPS reverse proxy or secure tunnel forwarding to http://127.0.0.1:3000. Set NEXT_PUBLIC_SITE_URL to the canonical HTTPS URL.
+
+Do not simply expose port 3000 or forward it on your router. Configure TLS, edge access controls and firewall restrictions. Meta requires a publicly reachable HTTPS webhook URL.
+
+## 6. Availability and backups
+
+- Enable and test the backup/PITR features available on your Supabase plan.
+- Export critical CRM data periodically and keep an independent copy of ENCRYPTION_KEY.
+- Back up uploaded Storage objects separately where required; database backups are not necessarily object-storage backups.
+- Use a UPS and configure automatic power recovery if this PC is the production host.
+- The CRM is unavailable while Windows, its internet connection, or the HTTPS tunnel/reverse proxy is down. A managed database does not provide application uptime.
+
+## Current scope and limitations
+
+- These are native Windows setup and foreground start scripts, not a Windows Service installer. The PowerShell window must remain open.
+- Contact import currently supports CSV; native XLSX parsing and a column-mapping UI are separate work.
+- The AI/GSM calling worker is not bundled by these changes. Integrate it using the existing authenticated REST API or a dedicated scoped integration endpoint.
+- The scripts do not configure Supabase, Meta, a domain, HTTPS, or production secrets automatically.
