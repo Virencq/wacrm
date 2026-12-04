@@ -196,7 +196,7 @@ the endpoint returns the existing record instead of duplicating it.
 
 List call records for the API key's account. Scope: `calls:read`.
 Optional filters: `?status=completed`, `?contact_id=<uuid>`,
-and `?limit=50` (maximum 100). Response includes contact details,
+and `?limit=50` (maximum 100). It uses the shared cursor pagination contract. Response includes contact details,
 status, outcome, summary, duration and timestamps.
 
 See [Voice-agent integration](./voice-agent-integration.md) for a
