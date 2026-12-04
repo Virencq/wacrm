@@ -97,6 +97,15 @@ The UI ships in English, Korean, Brazilian Portuguese and Spanish — set
 Prefer containers? See [docs/docker.md](./docs/docker.md) for the
 Dockerfile + Docker Compose setup.
 
+## Run natively on Windows
+
+Prefer hosting WACRM on your own Windows PC without Docker or WSL? See
+[docs/windows-setup.md](./docs/windows-setup.md) for the native PowerShell
+setup, Supabase Cloud configuration, migrations, production build and start
+scripts. The Windows start script binds to localhost by default; configure
+a secure HTTPS reverse proxy or tunnel before enabling remote access or
+Meta webhooks.
+
 ## 🚀 Deploy on Hostinger (recommended)
 
 <p align="center">
