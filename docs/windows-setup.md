@@ -102,6 +102,6 @@ Do not simply expose port 3000 or forward it on your router. Configure TLS, edge
 ## Current scope and limitations
 
 - These are native Windows setup and foreground start scripts, not a Windows Service installer. The PowerShell window must remain open.
-- Contact import currently supports CSV; native XLSX parsing and a column-mapping UI are separate work.
-- The AI/GSM calling worker is not bundled by these changes. Integrate it using the existing authenticated REST API or a dedicated scoped integration endpoint.
+- Contact import supports CSV and native `.xlsx` workbooks (first worksheet, `phone` header required). Column mapping is not provided; use the documented header names.
+- The AI/GSM calling worker is a separate application. WACRM now provides `POST /api/v1/calls` and `GET /api/v1/calls` with dedicated `calls:write` and `calls:read` API-key scopes for storing and reading call outcomes. The worker must still implement GSM control, call scheduling, daily caps, retry rules and durable queueing; see [voice-agent integration](./voice-agent-integration.md).
 - The scripts do not configure Supabase, Meta, a domain, HTTPS, or production secrets automatically.
