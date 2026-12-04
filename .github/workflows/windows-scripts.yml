@@ -15,7 +15,7 @@ jobs:
       - name: Parse PowerShell scripts
         shell: pwsh
         run: |
-          $files = Get-ChildItem -Path scripts -Filter '*Windows.ps1' -File
+          $files = Get-ChildItem -Path scripts -Filter '*.ps1' -File
           if (-not $files) { throw 'No Windows PowerShell scripts found.' }
           foreach ($file in $files) {
             $tokens = $null
