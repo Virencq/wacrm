@@ -75,6 +75,16 @@ Other options:
 
 Keep the PowerShell window open. Press Ctrl+C to stop WACRM.
 
+To install an optional Task Scheduler entry that launches WACRM at the current user's next sign-in:
+
+    .\\scripts\\Install-Windows-Startup.ps1
+
+Start or stop the task from PowerShell with `Start-ScheduledTask -TaskName WACRM` and `Stop-ScheduledTask -TaskName WACRM`. Remove the task without deleting application files or Supabase data:
+
+    .\\scripts\\Uninstall-Windows-Startup.ps1
+
+This is a logon task, not a Windows Service running before user sign-in. For unattended 24/7 hosting, use a properly secured service wrapper or a VPS instead.
+
 ## 5. Remote access and WhatsApp webhook
 
 The app binds to loopback by default and is not publicly reachable. For remote access and Meta webhooks, configure a stable HTTPS reverse proxy or secure tunnel forwarding to http://127.0.0.1:3000. Set NEXT_PUBLIC_SITE_URL to the canonical HTTPS URL.
