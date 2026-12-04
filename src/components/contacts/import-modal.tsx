@@ -11,6 +11,7 @@ import {
 import {
   parseContactCsv,
   type ParsedContactRow,
+  type ParseContactCsvResult,
 } from '@/lib/contacts/parse-contact-csv';
 import { parseContactXlsx } from '@/lib/contacts/parse-contact-xlsx';
 import {
@@ -171,7 +172,7 @@ export function ImportModal({
     setFile(selected);
     setResult(null);
 
-    let parsed;
+    let parsed: ParseContactCsvResult;
     try {
       const extension = selected.name.toLowerCase().split('.').pop();
       if (extension === 'xlsx') {
