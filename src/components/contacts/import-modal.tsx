@@ -263,10 +263,11 @@ export function ImportModal({
 
       // 2) Skip numbers already in this account. One read of the
       //    generated `phone_normalized` column (migration 022) → Set.
-      const { data: existingRows } = await supabase
+      const { data: existingRows, error: existingLookupError } = await supabase
         .from('contacts')
         .select('id, phone_normalized, name, email, company')
         .eq('account_id', accountId);
+      if (existingLookupError) throw new Error(`Could not check existing contacts before import: ${existingLookupError.message}`);
       const existingByPhone = new Map(
         (existingRows ?? [])
           .filter((r) => !!r.phone_normalized)
@@ -318,7 +319,7 @@ export function ImportModal({
 
       // 3) Resolve tag names → ids (admin+ may auto-create missing tags).
       //    Skip the round-trip when the import carries no tag names.
-      const allTagNames = toInsert.flatMap((row) => row.tagNames);
+      const allTagNames = unique.flatMap((row) => row.tagNames);
       let tagIdByKey = new Map<string, string>();
       let skippedNames: string[] = [];
       if (allTagNames.length > 0) {
