@@ -15,9 +15,6 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  *   - HSTS: only meaningful on HTTPS (no-op on http://localhost).
  *   - X-Content-Type-Options / X-Frame-Options / Referrer-Policy:
  *     baseline OWASP hardening, no behavioural cost.
- *   - Permissions-Policy: we don't use camera / microphone / etc, so
- *     deny them. A supply-chain compromise or a forgotten plugin
- *     can't silently opt back in.
  */
 const SECURITY_HEADERS = [
   {
@@ -73,10 +70,6 @@ const nextConfig: NextConfig = {
       "@app-messages": `./messages/${APP_LOCALE}.json`,
     },
   },
-  // Emit a self-contained server bundle (.next/standalone) so the
-  // Docker image can run without node_modules or the Next CLI.
-  // Harmless outside Docker: `next start` keeps working as before.
-  output: "standalone",
   experimental: {
     turbopackPluginRuntimeStrategy: "workerThreads",
     cpus: 4,
@@ -92,7 +85,7 @@ const nextConfig: NextConfig = {
    * the host the dev server booted on — `localhost` by default. Tunnels
    * like ngrok serve the app from a public HTTPS host, so without
    * allow-listing that host those dev requests come back 403: HMR stops
-   * working and the dev session degrades over the tunnel (issue #365).
+   * working and the dev session degrades over the tunnel.
    *
    * Wildcards match subdomains only (Next's CSRF matcher), so the
    * randomised tunnel subdomain is covered. Add any other host via
@@ -113,28 +106,13 @@ const nextConfig: NextConfig = {
   ],
 
   /**
-   * Cache-Control policy.
+   * Cache policy:
+   * - Never share API responses between users or requests.
+   * - Keep application HTML private and uncached because it can contain
+   *   account-specific data.
+   * - Let Next.js manage caching for hashed static assets.
    *
-   * Why this exists:
-   *   Hostinger's CDN was applying `s-maxage=31536000` (1 year) to
-   *   prerendered HTML pages by default. When a new deploy shipped
-   *   fresh Turbopack chunk hashes, the edge kept serving year-old
-   *   HTML referencing chunk filenames that no longer existed on
-   *   disk — result: HTML 200, every /_next/static/*.js and .css
-   *   came back 404, the page rendered unstyled. Private/incognito
-   *   did nothing because the cache is server-side.
-   *
-   * Strategy:
-   *   - /_next/static/* — leave to Next. Turbopack dev chunks can go
-   *     stale if we force immutable caching here; Next already emits
-   *     the correct production headers for hashed assets.
-   *   - /api/*          — no-store. API responses are per-user and
-   *     must never be shared across requests at the edge.
-   *
-   * Security headers are appended via a separate catch-all rule
-   * below — Next.js merges headers from every matching rule, so
-   * they apply to every response regardless of which cache rule
-   * matched.
+   * Security headers are appended via a separate catch-all rule below.
    */
   async headers() {
     return [
@@ -152,9 +130,8 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // Security headers on every response, including /_next/static
-        // assets (nosniff matters there) and /api/* (HSTS + referrer-
-        // policy don't hurt).
+        // Security headers on every response, including static assets
+        // and API routes.
         source: "/:path*",
         headers: [...SECURITY_HEADERS],
       },
