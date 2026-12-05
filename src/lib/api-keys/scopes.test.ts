@@ -12,6 +12,16 @@ describe('isApiScope', () => {
     for (const s of API_SCOPES) expect(isApiScope(s)).toBe(true);
   });
 
+
+  it('includes dedicated voice-agent call scopes', () => {
+    expect(isApiScope('calls:read')).toBe(true);
+    expect(isApiScope('calls:write')).toBe(true);
+    expect(normalizeScopes(['calls:read', 'calls:write'])).toEqual([
+      'calls:read',
+      'calls:write',
+    ]);
+  });
+
   it('rejects unknown strings and non-strings', () => {
     expect(isApiScope('messages:delete')).toBe(false);
     expect(isApiScope('')).toBe(false);

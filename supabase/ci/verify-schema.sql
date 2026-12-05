@@ -13,6 +13,14 @@
 -- would just be the migrations restated in a second place, drifting.
 DO $$
 BEGIN
+  -- Voice-agent call outcome storage (migration 061).
+  IF to_regclass('public.call_logs') IS NULL THEN
+    RAISE EXCEPTION 'public.call_logs is missing — migration 061 did not apply';
+  END IF;
+  IF to_regclass('public.idx_call_logs_account_created') IS NULL THEN
+    RAISE EXCEPTION 'idx_call_logs_account_created is missing — migration 061 did not apply';
+  END IF;
+
   -- The core tables, from 001.
   IF to_regclass('public.messages') IS NULL THEN
     RAISE EXCEPTION 'public.messages is missing — migrations did not apply';
