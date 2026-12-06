@@ -1,4 +1,43 @@
-import { parseContactCsv, type ParseContactCsvResult } from './parse-contact-csv';
+export interface ParsedContactRow {
+  phone: string;
+  name?: string;
+  email?: string;
+  company?: string;
+  tagNames: string[];
+}
+export interface ParseContactXlsxResult {
+  rows: ParsedContactRow[];
+  hasPhoneColumn: boolean;
+  hasTagsColumn: boolean;
+  hasCompanyColumn: boolean;
+}
+function parseTagCell(value: string | undefined): string[] {
+  if (!value?.trim()) return [];
+  const seen = new Set<string>();
+  return value.split(/[,;]/).map((part) => part.trim()).filter((name) => {
+    const key = name.toLowerCase();
+    if (!name || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function parseContactRows(matrix: string[][]): ParseContactXlsxResult {
+  const headers = (matrix[0] ?? []).map((h) => h.trim().toLowerCase());
+  const phoneIdx = headers.indexOf('phone');
+  const nameIdx = headers.indexOf('name');
+  const emailIdx = headers.indexOf('email');
+  const companyIdx = headers.indexOf('company');
+  const tagsIdx = headers.indexOf('tags');
+  if (phoneIdx < 0) return { rows: [], hasPhoneColumn: false, hasTagsColumn: tagsIdx >= 0, hasCompanyColumn: companyIdx >= 0 };
+  const rows = matrix.slice(1).filter((row) => row.some((cell) => cell?.trim())).map((values) => ({
+    phone: values[phoneIdx]?.trim() ?? '',
+    name: nameIdx >= 0 ? values[nameIdx]?.trim() || undefined : undefined,
+    email: emailIdx >= 0 ? values[emailIdx]?.trim() || undefined : undefined,
+    company: companyIdx >= 0 ? values[companyIdx]?.trim() || undefined : undefined,
+    tagNames: tagsIdx >= 0 ? parseTagCell(values[tagsIdx]) : [],
+  }));
+  return { rows, hasPhoneColumn: true, hasTagsColumn: tagsIdx >= 0, hasCompanyColumn: companyIdx >= 0 };
+}
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_EXPANDED_BYTES = 30 * 1024 * 1024;
@@ -58,7 +97,7 @@ async function readZipEntry(bytes: Uint8Array, entry: ZipEntry): Promise<Uint8Ar
   if (entry.method === 0) return compressed;
   if (entry.method !== 8) throw new Error('This XLSX compression format is not supported.');
   if (typeof DecompressionStream === 'undefined') {
-    throw new Error('Your browser does not support XLSX decompression. Save the workbook as CSV and import that file instead.');
+    throw new Error('Your browser does not support XLSX decompression. Update to a modern browser and try again.');
   }
   try {
     const stream = new Blob([compressed.buffer.slice(compressed.byteOffset, compressed.byteOffset + compressed.byteLength) as ArrayBuffer]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));
@@ -67,7 +106,7 @@ async function readZipEntry(bytes: Uint8Array, entry: ZipEntry): Promise<Uint8Ar
     return expanded;
   } catch (error) {
     if (error instanceof Error && error.message.includes('size')) throw error;
-    throw new Error('Could not decompress this XLSX workbook. Save it as CSV and try again.');
+    throw new Error('Could not decompress this XLSX workbook. Try saving it again from Excel.');
   }
 }
 
@@ -94,13 +133,8 @@ function columnIndex(reference: string): number {
   return value - 1;
 }
 
-function csvCell(value: string): string {
-  const normalized = value.replace(/[\r\n]+/g, ' ');
-  return /[",]/.test(normalized) ? '"' + normalized.replace(/"/g, '""') + '"' : normalized;
-}
-
 /** Reads the first worksheet of a standard .xlsx workbook in the browser. */
-export async function parseContactXlsx(file: File): Promise<ParseContactCsvResult> {
+export async function parseContactXlsx(file: File): Promise<ParseContactXlsxResult> {
   if (file.size > MAX_FILE_BYTES) throw new Error('XLSX file exceeds the 20 MB import limit.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   const entries = readZipDirectory(bytes);
@@ -151,7 +185,6 @@ export async function parseContactXlsx(file: File): Promise<ParseContactCsvResul
     matrix.push(values);
   }
   const headerIndex = matrix.findIndex((row) => row.some((cell) => cell?.trim()));
-  if (headerIndex < 0) return parseContactCsv('');
-  const csv = matrix.slice(headerIndex).map((row) => row.map((cell) => csvCell(cell ?? '')).join(',')).join('\n');
-  return parseContactCsv(csv);
+  if (headerIndex < 0) return parseContactRows([]);
+  return parseContactRows(matrix.slice(headerIndex));
 }

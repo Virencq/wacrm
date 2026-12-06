@@ -9,9 +9,7 @@ import {
   normalizeKey,
 } from '@/lib/contacts/dedupe';
 import {
-  parseContactCsv,
   type ParsedContactRow,
-  type ParseContactCsvResult,
 } from '@/lib/contacts/parse-contact-csv';
 import { parseContactXlsx } from '@/lib/contacts/parse-contact-xlsx';
 import {
@@ -173,15 +171,13 @@ export function ImportModal({
     setFile(selected);
     setResult(null);
 
-    let parsed: ParseContactCsvResult;
+    let parsed;
     try {
       const extension = selected.name.toLowerCase().split('.').pop();
       if (extension === 'xlsx') {
         parsed = await parseContactXlsx(selected);
-      } else if (extension === 'csv') {
-        parsed = parseContactCsv(await selected.text());
       } else {
-        throw new Error('Choose an .xlsx Excel workbook or a .csv file.');
+        throw new Error('Choose an .xlsx Excel workbook.');
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not read this file.';
@@ -196,8 +192,8 @@ export function ImportModal({
     }
     const {
       rows,
-      hasTagsColumn: csvHasTags,
-      hasCompanyColumn: csvHasCompany,
+      hasTagsColumn: parsedHasTags,
+      hasCompanyColumn: parsedHasCompany,
     } = parsed;
 
     if (rows.length === 0) {
@@ -210,10 +206,10 @@ export function ImportModal({
     }
 
     setParsedRows(rows);
-    setHasTagsColumn(csvHasTags);
-    setHasCompanyColumn(csvHasCompany);
+    setHasTagsColumn(parsedHasTags);
+    setHasCompanyColumn(parsedHasCompany);
 
-    if (csvHasTags && accountId) {
+    if (parsedHasTags && accountId) {
       const { data: tags } = await supabase
         .from('tags')
         .select('name, color')
@@ -503,11 +499,11 @@ export function ImportModal({
   }
 
   const preview = parsedRows.slice(0, PREVIEW_LIMIT);
-  // Tags: OR — show when the CSV declares a column or preview rows carry
+  // Tags: OR — show when the Excel workbook declares a column or preview rows carry
   // values, so an all-empty tags column still renders for validation.
   const previewHasTags =
     hasTagsColumn || preview.some((row) => row.tagNames.length > 0);
-  // Company: AND — hide unless the CSV declares it and preview has data,
+  // Company: AND — hide unless the Excel workbook declares it and preview has data,
   // avoiding an all-dash column that wastes horizontal space.
   const previewHasCompany =
     hasCompanyColumn && preview.some((row) => row.company?.trim());
@@ -592,7 +588,7 @@ export function ImportModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={handleFileChange}
             className="hidden"
           />

@@ -7,7 +7,7 @@ It is built with Next.js, React, TypeScript and Supabase. The application can ru
 ## Core features
 
 - **Shared WhatsApp inbox** — manage conversations, assignments, statuses and internal notes.
-- **Contacts** — tags, custom fields, CSV import and duplicate handling.
+- **Contacts** — tags, custom fields, Excel (.xlsx) import and duplicate handling.
 - **Sales pipelines** — manage deals in a Kanban workflow.
 - **Broadcasts** — send Meta-approved WhatsApp templates and track delivery.
 - **Automations** — visual workflows triggered by messages, contacts, keywords and schedules.
