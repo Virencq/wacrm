@@ -12,6 +12,7 @@ export const API_SCOPES = [
   'webhooks:manage',
   'calls:read',
   'calls:write',
+  'deals:write',
 ] as const;
 
 export type ApiScope = (typeof API_SCOPES)[number];
@@ -25,6 +26,7 @@ export const SCOPE_DESCRIPTIONS: Record<ApiScope, string> = {
   'broadcasts:send': 'Launch broadcast campaigns',
   'webhooks:manage': 'Register and manage outbound event webhooks',
   'calls:read': 'Read AI and GSM call records',
+  'deals:write': 'Create and advance sales deals from calls',
   'calls:write': 'Create call records and outcomes from voice agents',
 };
 
