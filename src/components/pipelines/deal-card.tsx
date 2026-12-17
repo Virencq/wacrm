@@ -93,6 +93,9 @@ export function DealCard({ deal, stage, onEdit, isOverlay }: DealCardProps) {
         )}
       </div>
 
+      {deal.status === "open" && deal.follow_up_at && (
+        <div className="mt-2 text-xs text-amber-600">Follow up · {new Date(deal.follow_up_at).toLocaleString(locale)}</div>
+      )}
       {assigneeLabel && (
         <div className="mt-2 flex items-center justify-end">
           <span
