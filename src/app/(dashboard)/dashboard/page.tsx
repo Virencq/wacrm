@@ -44,6 +44,16 @@ export default function DashboardPage() {
 }
 
 function DashboardPageInner() {
+  const { accountId, profile, isAgent, loading, profileLoading } = useAuth()
+  if (loading || profileLoading) return <p role="status">Loading dashboard…</p>
+  if (isAgent) {
+    if (!accountId || !profile) return <p>Sales account unavailable.</p>
+    return <SalesWorkspace key={profile.id} accountId={accountId} name={profile.full_name} manager={false} days={1} />
+  }
+  return <OverviewDashboard />
+}
+
+function OverviewDashboard() {
   const t = useTranslations('Dashboard.overview')
   const router = useRouter()
   const searchParams = useSearchParams()

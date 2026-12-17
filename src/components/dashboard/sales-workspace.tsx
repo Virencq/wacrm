@@ -19,14 +19,15 @@ import { createClient } from '@/lib/supabase/client';
 import { signedInRunLink } from '@/lib/sales/run-link';
 import type { Deal, PipelineStage } from '@/types';
 
-type Filter = 'all' | 'due' | 'unscheduled' | 'unassigned';
+import { MyLeads, type LeadFilter, type PersonalQueue } from './my-leads';
+type Filter = LeadFilter | 'unassigned';
 type QueueItem = {
   id: string;
   title: string;
   contact_name: string | null;
   phone: string | null;
-  assigned_to: string | null;
-  assignee: string | null;
+  assigned_to?: string | null;
+  assignee?: string | null;
   stage: string | null;
   follow_up_at: string | null;
   agentsos_link: string | null;
@@ -132,15 +133,18 @@ function ActivityLine({ event }: { event: Activity }) {
 export function SalesWorkspace({
   accountId,
   manager,
+  name,
   days,
 }: {
   accountId: string;
   manager: boolean;
+  name?: string | null;
   days: number;
 }) {
   const supabase = createClient();
   const [filter, setFilter] = useState<Filter>('all');
   const [offset, setOffset] = useState(0);
+  const [personal, setPersonal] = useState<PersonalQueue | null>(null);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -163,18 +167,18 @@ export function SalesWorkspace({
   useEffect(() => {
     let active = true;
     async function load() {
-      const { data: value, error: err } = await supabase.rpc(
-        'sales_workspace',
-        {
-          p_days: days,
-          p_filter: filter,
-          p_offset: offset,
-        }
-      );
+      const args = { p_filter: filter, p_offset: offset };
+      const { data: value, error: err } = manager
+        ? await supabase.rpc('sales_workspace', { ...args, p_days: days })
+        : await supabase.rpc('my_sales_queue', args);
       if (!active) return;
       setBusy(false);
-      setError(!!err);
-      if (!err) setData(value as Overview);
+      setError(!!err || !value);
+      if (!err && value) {
+        if (manager) setData(value as Overview);
+        else if (offset > 0 && !value.queue.length) setOffset(0);
+        else setPersonal(value as PersonalQueue);
+      }
     }
     void load().catch(() => {
       if (active) {
@@ -185,7 +189,7 @@ export function SalesWorkspace({
     return () => {
       active = false;
     };
-  }, [supabase, accountId, days, filter, offset, version]);
+  }, [supabase, accountId, manager, days, filter, offset, version]);
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') refresh();
@@ -282,296 +286,335 @@ export function SalesWorkspace({
   }
 
   return (
-    <section className="border-border bg-card space-y-4 rounded-xl border p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-semibold">
-            {manager ? 'Sales command centre' : 'My sales follow-ups'}
-          </h2>
-          <p className="text-muted-foreground text-xs">
-            Open CRM opportunities and employee follow-up activity. Won/lost and
-            activity: last {days} day{days === 1 ? '' : 's'}.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={refresh} disabled={busy}>
-            Refresh
-          </Button>
-          <Link
-            href="/pipelines"
-            className="border-border hover:bg-muted rounded-lg border px-3 py-1.5 text-sm"
-          >
-            Pipeline
-          </Link>
-        </div>
-      </div>
-      {error ? (
-        <p
-          role="alert"
-          className="border-destructive/40 rounded-lg border p-3 text-sm"
-        >
-          Sales workspace unavailable. Verify migration 063 and refresh.
-        </p>
-      ) : !data ? (
-        <p className="text-muted-foreground text-sm">
-          Loading sales workspace…
-        </p>
+    <section
+      className={
+        manager ? 'border-border bg-card space-y-4 rounded-xl border p-4' : ''
+      }
+    >
+      {!manager ? (
+        <MyLeads
+          data={personal}
+          error={error}
+          busy={busy || !!editLoading}
+          name={name}
+          refresh={refresh}
+          choose={choose}
+          action={startAction}
+          edit={editDeal}
+          filter={filter === 'unassigned' ? 'all' : filter}
+          offset={offset}
+          page={page}
+          pageSize={PAGE_SIZE}
+        />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-            {[
-              ['Open', data.open, 'all'],
-              ['Due / overdue', data.due, 'due'],
-              ['No next step', data.unscheduled, 'unscheduled'],
-              ...(manager
-                ? [['Unassigned', data.unassigned, 'unassigned']]
-                : []),
-              ['Won deals', data.won, null],
-              ['Lost deals', data.lost, null],
-            ].map(([label, count, key]) => (
-              <div
-                key={String(label)}
-                className="border-border bg-muted/30 rounded-lg border p-3"
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold">
+                {manager ? 'Sales command centre' : 'My sales follow-ups'}
+              </h2>
+              <p className="text-muted-foreground text-xs">
+                Open CRM opportunities and employee follow-up activity. Won/lost
+                and activity: last {days} day{days === 1 ? '' : 's'}.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={refresh}
+                disabled={busy}
               >
-                <p className="text-muted-foreground text-xs">{label}</p>
-                <p
-                  className={
-                    'mt-1 text-xl font-semibold tabular-nums ' +
-                    (key === 'due' && Number(count) > 0 ? 'text-red-500' : '')
-                  }
-                >
-                  {count}
-                </p>
-                {key && (
-                  <button
-                    type="button"
-                    onClick={() => choose(key as Filter)}
-                    className="text-primary mt-1 text-xs hover:underline"
-                  >
-                    View deals
-                  </button>
-                )}
-              </div>
-            ))}
+                Refresh
+              </Button>
+              <Link
+                href="/pipelines"
+                className="border-border hover:bg-muted rounded-lg border px-3 py-1.5 text-sm"
+              >
+                Pipeline
+              </Link>
+            </div>
           </div>
-          {manager && data.calls !== null && (
-            <p className="text-muted-foreground text-sm">
-              <strong className="text-foreground">{data.calls}</strong> AgentsOS
-              call results received in this period.
+          {error ? (
+            <p
+              role="alert"
+              className="border-destructive/40 rounded-lg border p-3 text-sm"
+            >
+              Sales workspace unavailable. Verify migration 063 and refresh.
             </p>
-          )}
-
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold">Follow-up queue</h3>
-              <select
-                aria-label="Filter sales queue"
-                value={filter}
-                onChange={(e) => choose(e.target.value as Filter)}
-                className="border-border bg-background rounded-md border px-2 py-1.5 text-sm"
-              >
-                <option value="all">All open opportunities</option>
-                <option value="due">Due / overdue</option>
-                <option value="unscheduled">No next step</option>
-                {manager && <option value="unassigned">Unassigned</option>}
-              </select>
-            </div>
-            {busy ? (
-              <p className="text-muted-foreground text-sm">Loading queue…</p>
-            ) : data.queue.length === 0 ? (
-              <p className="border-border text-muted-foreground rounded-lg border border-dashed p-4 text-sm">
-                No opportunities match this filter.
-              </p>
-            ) : (
-              <div className="border-border overflow-x-auto rounded-lg border">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-muted/50 text-muted-foreground text-xs">
-                    <tr>
-                      {[
-                        'Opportunity / customer',
-                        'Assigned to',
-                        'Next follow-up',
-                        'Actions',
-                      ].map((h) => (
-                        <th key={h} className="p-3 font-medium">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.queue.map((item) => {
-                      const due =
-                        item.follow_up_at &&
-                        Date.parse(item.follow_up_at) <= Date.now();
-                      const callLink = signedInRunLink(item.agentsos_link);
-                      return (
-                        <tr
-                          key={item.id}
-                          className="border-border border-t align-top"
-                        >
-                          <td className="min-w-40 p-3">
-                            <p className="font-medium">{item.title}</p>
-                            <p className="text-muted-foreground text-xs">
-                              {item.contact_name ||
-                                item.phone ||
-                                'Contact removed'}{' '}
-                              · {item.stage || 'Unknown stage'}
-                            </p>
-                            {item.phone_opted_out_at && (
-                              <p className="text-xs font-medium text-red-500">
-                                Phone opt-out — do not call
-                              </p>
-                            )}
-                            {callLink && (
-                              <a
-                                href={callLink}
-                                className="text-primary text-xs underline"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                AgentsOS call
-                              </a>
-                            )}
-                          </td>
-                          <td className="p-3">
-                            {item.assignee ?? 'Unassigned'}
-                          </td>
-                          <td
-                            className={
-                              'p-3 whitespace-nowrap ' +
-                              (due
-                                ? 'font-medium text-red-500'
-                                : 'text-muted-foreground')
-                            }
-                          >
-                            {item.follow_up_at
-                              ? fmt(item.follow_up_at)
-                              : 'Not scheduled'}
-                          </td>
-                          <td className="p-3">
-                            <div className="flex flex-wrap gap-1.5">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={editLoading !== null}
-                                onClick={() => editDeal(item)}
-                              >
-                                Edit
-                              </Button>
-                              {item.follow_up_at && (
-                                <Button
-                                  size="sm"
-                                  onClick={() => startAction(item, 'complete')}
-                                >
-                                  Complete
-                                </Button>
-                              )}
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => startAction(item, 'reschedule')}
-                              >
-                                {item.follow_up_at ? 'Reschedule' : 'Schedule'}
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+          ) : !data ? (
+            <p className="text-muted-foreground text-sm">
+              Loading sales workspace…
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                {[
+                  ['Open', data.open, 'all'],
+                  ['Due / overdue', data.due, 'due'],
+                  ['No next step', data.unscheduled, 'unscheduled'],
+                  ...(manager
+                    ? [['Unassigned', data.unassigned, 'unassigned']]
+                    : []),
+                  ['Won deals', data.won, null],
+                  ['Lost deals', data.lost, null],
+                ].map(([label, count, key]) => (
+                  <div
+                    key={String(label)}
+                    className="border-border bg-muted/30 rounded-lg border p-3"
+                  >
+                    <p className="text-muted-foreground text-xs">{label}</p>
+                    <p
+                      className={
+                        'mt-1 text-xl font-semibold tabular-nums ' +
+                        (key === 'due' && Number(count) > 0
+                          ? 'text-red-500'
+                          : '')
+                      }
+                    >
+                      {count}
+                    </p>
+                    {key && (
+                      <button
+                        type="button"
+                        onClick={() => choose(key as Filter)}
+                        className="text-primary mt-1 text-xs hover:underline"
+                      >
+                        View deals
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
-            )}
-            <div className="text-muted-foreground flex items-center justify-between text-xs">
-              <span>
-                {data.queue_total} opportunities · Page{' '}
-                {Math.floor(offset / PAGE_SIZE) + 1}
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={offset === 0 || busy}
-                  onClick={() => page(Math.max(0, offset - PAGE_SIZE))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={offset + PAGE_SIZE >= data.queue_total || busy}
-                  onClick={() => page(offset + PAGE_SIZE)}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid gap-4 xl:grid-cols-2">
-            <div>
-              <h3 className="mb-2 font-semibold">
-                {manager ? 'Employee accountability' : 'My activity totals'}
-              </h3>
-              <div className="border-border overflow-x-auto rounded-lg border">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/50 text-muted-foreground">
-                    <tr>
-                      {[
-                        'Employee',
-                        'Open',
-                        'Due',
-                        'No date',
-                        'Completed',
-                        'Won',
-                      ].map((h) => (
-                        <th key={h} className="p-2 font-medium">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.team.map((m) => (
-                      <tr className="border-border border-t" key={m.id}>
-                        <td className="p-2 font-medium">{m.name}</td>
-                        <td className="p-2">{m.open}</td>
-                        <td
-                          className={
-                            'p-2 ' + (m.due ? 'font-medium text-red-500' : '')
-                          }
-                        >
-                          {m.due}
-                        </td>
-                        <td className="p-2">{m.unscheduled}</td>
-                        <td className="p-2">{m.completed}</td>
-                        <td className="p-2">{m.won}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="text-muted-foreground mt-2 text-xs">
-                Completed = recorded follow-up outcomes by that employee. Won =
-                deals currently assigned to them, not ERP revenue.
-              </p>
-            </div>
-            <div>
-              <h3 className="mb-2 font-semibold">Recent sales activity</h3>
-              {data.activity.length ? (
-                <ul className="max-h-72 overflow-y-auto">
-                  {data.activity.map((event) => (
-                    <ActivityLine key={event.id} event={event} />
-                  ))}
-                </ul>
-              ) : (
+              {manager && data.calls !== null && (
                 <p className="text-muted-foreground text-sm">
-                  No recorded changes in this period.
+                  <strong className="text-foreground">{data.calls}</strong>{' '}
+                  AgentsOS call results received in this period.
                 </p>
               )}
-            </div>
-          </div>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">Follow-up queue</h3>
+                  <select
+                    aria-label="Filter sales queue"
+                    value={filter}
+                    onChange={(e) => choose(e.target.value as Filter)}
+                    className="border-border bg-background rounded-md border px-2 py-1.5 text-sm"
+                  >
+                    <option value="all">All open opportunities</option>
+                    <option value="due">Due / overdue</option>
+                    <option value="unscheduled">No next step</option>
+                    {manager && <option value="unassigned">Unassigned</option>}
+                  </select>
+                </div>
+                {busy ? (
+                  <p className="text-muted-foreground text-sm">
+                    Loading queue…
+                  </p>
+                ) : data.queue.length === 0 ? (
+                  <p className="border-border text-muted-foreground rounded-lg border border-dashed p-4 text-sm">
+                    No opportunities match this filter.
+                  </p>
+                ) : (
+                  <div className="border-border overflow-x-auto rounded-lg border">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-muted/50 text-muted-foreground text-xs">
+                        <tr>
+                          {[
+                            'Opportunity / customer',
+                            'Assigned to',
+                            'Next follow-up',
+                            'Actions',
+                          ].map((h) => (
+                            <th key={h} className="p-3 font-medium">
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.queue.map((item) => {
+                          const due =
+                            item.follow_up_at &&
+                            Date.parse(item.follow_up_at) <= Date.now();
+                          const callLink = signedInRunLink(item.agentsos_link);
+                          return (
+                            <tr
+                              key={item.id}
+                              className="border-border border-t align-top"
+                            >
+                              <td className="min-w-40 p-3">
+                                <p className="font-medium">{item.title}</p>
+                                <p className="text-muted-foreground text-xs">
+                                  {item.contact_name ||
+                                    item.phone ||
+                                    'Contact removed'}{' '}
+                                  · {item.stage || 'Unknown stage'}
+                                </p>
+                                {item.phone_opted_out_at && (
+                                  <p className="text-xs font-medium text-red-500">
+                                    Phone opt-out — do not call
+                                  </p>
+                                )}
+                                {callLink && (
+                                  <a
+                                    href={callLink}
+                                    className="text-primary text-xs underline"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    AgentsOS call
+                                  </a>
+                                )}
+                              </td>
+                              <td className="p-3">
+                                {item.assignee ?? 'Unassigned'}
+                              </td>
+                              <td
+                                className={
+                                  'p-3 whitespace-nowrap ' +
+                                  (due
+                                    ? 'font-medium text-red-500'
+                                    : 'text-muted-foreground')
+                                }
+                              >
+                                {item.follow_up_at
+                                  ? fmt(item.follow_up_at)
+                                  : 'Not scheduled'}
+                              </td>
+                              <td className="p-3">
+                                <div className="flex flex-wrap gap-1.5">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={editLoading !== null}
+                                    onClick={() => editDeal(item)}
+                                  >
+                                    Edit
+                                  </Button>
+                                  {item.follow_up_at && (
+                                    <Button
+                                      size="sm"
+                                      onClick={() =>
+                                        startAction(item, 'complete')
+                                      }
+                                    >
+                                      Complete
+                                    </Button>
+                                  )}
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      startAction(item, 'reschedule')
+                                    }
+                                  >
+                                    {item.follow_up_at
+                                      ? 'Reschedule'
+                                      : 'Schedule'}
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="text-muted-foreground flex items-center justify-between text-xs">
+                  <span>
+                    {data.queue_total} opportunities · Page{' '}
+                    {Math.floor(offset / PAGE_SIZE) + 1}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={offset === 0 || busy}
+                      onClick={() => page(Math.max(0, offset - PAGE_SIZE))}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={offset + PAGE_SIZE >= data.queue_total || busy}
+                      onClick={() => page(offset + PAGE_SIZE)}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-4 xl:grid-cols-2">
+                <div>
+                  <h3 className="mb-2 font-semibold">
+                    {manager ? 'Employee accountability' : 'My activity totals'}
+                  </h3>
+                  <div className="border-border overflow-x-auto rounded-lg border">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/50 text-muted-foreground">
+                        <tr>
+                          {[
+                            'Employee',
+                            'Open',
+                            'Due',
+                            'No date',
+                            'Completed',
+                            'Won',
+                          ].map((h) => (
+                            <th key={h} className="p-2 font-medium">
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.team.map((m) => (
+                          <tr className="border-border border-t" key={m.id}>
+                            <td className="p-2 font-medium">{m.name}</td>
+                            <td className="p-2">{m.open}</td>
+                            <td
+                              className={
+                                'p-2 ' +
+                                (m.due ? 'font-medium text-red-500' : '')
+                              }
+                            >
+                              {m.due}
+                            </td>
+                            <td className="p-2">{m.unscheduled}</td>
+                            <td className="p-2">{m.completed}</td>
+                            <td className="p-2">{m.won}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-muted-foreground mt-2 text-xs">
+                    Completed = recorded follow-up outcomes by that employee.
+                    Won = deals currently assigned to them, not ERP revenue.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="mb-2 font-semibold">Recent sales activity</h3>
+                  {data.activity.length ? (
+                    <ul className="max-h-72 overflow-y-auto">
+                      {data.activity.map((event) => (
+                        <ActivityLine key={event.id} event={event} />
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-muted-foreground text-sm">
+                      No recorded changes in this period.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </>
       )}
       <Dialog
@@ -587,7 +630,11 @@ export function SalesWorkspace({
                 ? 'Complete follow-up'
                 : 'Schedule follow-up'}
             </DialogTitle>
-            <DialogDescription>{action?.item.title}</DialogDescription>
+            <DialogDescription>
+              {[action?.item.contact_name, action?.item.title]
+                .filter(Boolean)
+                .join(' · ')}
+            </DialogDescription>
           </DialogHeader>
           <label className="grid gap-1 text-sm">
             Outcome / reason

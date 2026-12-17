@@ -1,4 +1,4 @@
--- Transactional smoke test for migrations 061–065 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–066 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
@@ -57,6 +57,13 @@ begin
        or not exists(select 1 from public.call_logs where contact_id=contact) then
       raise exception 'Assigned employee cannot read own sales work';
     end if;
+    snapshot:=public.my_sales_queue('unrated',0);
+    if snapshot->>'queue_total' is distinct from '1' then raise exception 'New deal missing from unrated queue'; end if;
+    update public.deals set lead_temperature='hot' where id=deal;
+    snapshot:=public.my_sales_queue('hot',0);
+    if snapshot->'queue'->0->>'id' is distinct from deal::text or snapshot->>'unrated' is distinct from '0' then
+      raise exception 'Temperature filter mismatch';
+    end if;
     delete from public.contacts where id=contact;
     if found then raise exception 'Agent deleted customer'; end if;
     delete from public.deals where id=deal;
@@ -71,6 +78,9 @@ begin
     if exists(select 1 from public.deals where id=deal)
        or exists(select 1 from public.call_logs where contact_id=contact) then
       raise exception 'Reassignment leaked deal or call history';
+    end if;
+    if public.my_sales_queue('hot',0)->>'open' is distinct from '0' then
+      raise exception 'Reassigned deal stayed in employee queue';
     end if;
     update public.deals set title='Denied' where id=deal;
     if found then raise exception 'Employee updated reassigned deal'; end if;

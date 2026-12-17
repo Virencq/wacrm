@@ -38,7 +38,7 @@ npm ci
 
 Edit `.env.local` and configure the Supabase URL, public key, service-role key, encryption key and Meta App Secret. Do not commit this file or expose server-side secrets to browser code.
 
-Apply the Supabase migrations (including 061 through 065 for AgentsOS and the sales command centre) **before** starting the updated application:
+Apply the Supabase migrations (including 061 through 066 for AgentsOS and the sales command centre) **before** starting the updated application:
 
 ```powershell
 npx supabase login
@@ -62,7 +62,11 @@ On the Windows factory server, run `.\scripts\Start-Windows.ps1` once to start b
 
 For separate development servers, sign in to the CRM at http://localhost:3000 as a workspace owner or admin. In a second terminal run `npm run admin` and open http://localhost:3001 in the same browser. Use the same hostname on both ports so the Supabase session is available. The monitor binds only to IPv4 loopback and exits if the port is occupied. Keep it private.
 
-Employees keep their current dashboard on port 3000. The [daily owner report](docs/owner-brief.md) uses migration 065 and includes targets, deal risks, loss analysis and optional read-only ERPNext figures. Refresh for updated results. Manual softphone calls only appear in the AgentsOS count after synchronization. Wins count CRM deals, not ERPNext payments. Run `node --test scripts/*.test.mjs` for local access tests. See [production acceptance](docs/factory-production-acceptance.md) for live checks.
+Employees sign in on port 3000 and land on **My leads**. Only their assigned open deals appear. Migration 066 is required. Due follow-ups come first, then later today (IST), unscheduled leads and future appointments. Hot leads take priority within each of the first three groups. Future appointments stay chronological.
+
+Select a rating next to a name after speaking with the buyer. Use Hot for a quote or buying decision, Warm for active comparison, Cold for no current plan. New and existing leads start as Not rated. Rating and follow-up dates are independent. Use Schedule follow-up to enter a note and date, Record outcome to complete an appointment, or Deal to mark it won or lost. The phone number is for manual calling and is hidden on opted-out cards.
+
+The [daily owner report](docs/owner-brief.md) uses migration 065 and includes targets, deal risks, loss analysis and optional read-only ERPNext figures. Refresh for updated results. Manual softphone calls only appear in the AgentsOS count after synchronization. Wins count CRM deals, not ERPNext payments. Run `node --test scripts/*.test.mjs` for local access tests. See [production acceptance](docs/factory-production-acceptance.md) for live checks.
 
 ## Native Windows setup
 
