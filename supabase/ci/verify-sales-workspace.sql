@@ -1,8 +1,9 @@
--- Transactional smoke test for migrations 061–066 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–067 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
   owner_user uuid:=gen_random_uuid(); agent_user uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid();
+  quote_key uuid:=gen_random_uuid();
   tenant uuid; other_tenant uuid; rep uuid; pipeline uuid; deal uuid; contact uuid;
   due timestamptz:=now()+interval '1 day';
   rescheduled timestamptz:=now()+interval '2 days';
@@ -34,10 +35,21 @@ begin
       raise exception 'Context missing or leaked across accounts';
     end if;
 
+    insert into public.quotation_requests(id,account_id,deal_id,contact_id,customer,author,author_name,revision,state,offer)
+      values(quote_key,tenant,deal,contact,'Test customer',agent_user,'Sales agent',1,'issuing',
+      '{"gross":14000000,"total":13440000}'::jsonb);
+    perform public.finish_quotation(tenant,quote_key,'TEST-1',current_date+15);
+    if (select follow_up_at from public.deals where id=deal) is distinct from due then
+      raise exception 'Quote overwrote earlier callback';
+    end if;
     perform set_config('request.jwt.claim.sub',owner_user::text,true);
     set local role authenticated;
     insert into public.sales_targets(account_id,profile_id,daily_followups,daily_won_inr)
       values(tenant,rep,8,100000);
+    snapshot:=public.quotation_summary(7);
+    if (snapshot->'staff'->0->>'net')::numeric is distinct from 134400::numeric then
+      raise exception 'Incorrect issued quotation value';
+    end if;
     snapshot:=public.owner_brief(7);
     if snapshot->'reps'->0->>'daily_followups' is distinct from '8' then
       raise exception 'Owner target not reflected in brief';
@@ -57,6 +69,13 @@ begin
        or not exists(select 1 from public.call_logs where contact_id=contact) then
       raise exception 'Assigned employee cannot read own sales work';
     end if;
+    if not exists(select 1 from public.quotation_requests where id=quote_key) then
+      raise exception 'Assigned employee could not access quote';
+    end if;
+    begin
+      update public.quotation_requests set state='issued' where id=quote_key;
+      raise exception 'Agent altered quotation state';
+    exception when insufficient_privilege then null; end;
     snapshot:=public.my_sales_queue('unrated',0);
     if snapshot->>'queue_total' is distinct from '1' then raise exception 'New deal missing from unrated queue'; end if;
     update public.deals set lead_temperature='hot' where id=deal;
@@ -78,6 +97,9 @@ begin
     if exists(select 1 from public.deals where id=deal)
        or exists(select 1 from public.call_logs where contact_id=contact) then
       raise exception 'Reassignment leaked deal or call history';
+    end if;
+    if exists(select 1 from public.quotation_requests where id=quote_key) then
+      raise exception 'Reassigned quotation leaked';
     end if;
     if public.my_sales_queue('hot',0)->>'open' is distinct from '0' then
       raise exception 'Reassigned deal stayed in employee queue';

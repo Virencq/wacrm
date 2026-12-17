@@ -132,9 +132,10 @@ export function adminServer(
       const result = await db.rpc('sales_workspace', { p_days: days });
       if (result.error || result.data?.calls == null)
         return fail(503, 'Team report unavailable');
-      const [extra, erp] = await Promise.all([
+      const [extra, erp, quotes] = await Promise.all([
         db.rpc('owner_brief', { p_days: days }),
         owner ? commercial(profile.data.account_id, days) : null,
+        owner ? db.rpc('quotation_summary', { p_days: days }) : null,
       ]);
       const html = report(
         result.data,
@@ -142,7 +143,8 @@ export function adminServer(
         crmUrl,
         extra.error ? null : extra.data,
         owner,
-        erp
+        erp,
+        quotes?.error ? null : quotes?.data
       );
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(

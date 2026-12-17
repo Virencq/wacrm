@@ -135,6 +135,9 @@ export function MyLeads({
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <Link href="/quotations" className="text-sm underline">
+            Quotes
+          </Link>
           <Link
             href="/pipelines"
             className="text-foreground text-sm font-medium underline"
@@ -337,6 +340,12 @@ export function MyLeads({
                         >
                           Deal
                         </Button>
+                        <Link
+                          className="self-center text-sm underline"
+                          href={'/quotations?deal=' + item.id}
+                        >
+                          Quote
+                        </Link>
                       </div>
                     </div>
                   </li>

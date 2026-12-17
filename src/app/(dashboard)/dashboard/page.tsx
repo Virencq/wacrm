@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
@@ -161,6 +162,7 @@ function OverviewDashboard() {
         onRangeChange={handleRangeChange}
       />
 
+      {profile?.account_role === 'owner' && <Link className="inline-block text-sm font-medium underline" href="/quotations">Quotations and approvals</Link>}
       {accountId && canSendMessages && <SalesWorkspace key={accountId} accountId={accountId} manager={canEditSettings} days={range} />}
 
       {failure || (data && needsSetup(data.setup) ? (

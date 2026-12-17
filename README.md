@@ -38,7 +38,7 @@ npm ci
 
 Edit `.env.local` and configure the Supabase URL, public key, service-role key, encryption key and Meta App Secret. Do not commit this file or expose server-side secrets to browser code.
 
-Apply the Supabase migrations (including 061 through 066 for AgentsOS and the sales command centre) **before** starting the updated application:
+Apply the Supabase migrations (including 061 through 067 for AgentsOS and the sales command centre) **before** starting the updated application:
 
 ```powershell
 npx supabase login
@@ -53,6 +53,10 @@ npm run dev
 ```
 
 Open http://localhost:3000.
+
+## Quotations
+
+Use **My leads → Quote** to start from a deal or **Quotes → General price list** to look up a selling price. Owners review exceptions on the CRM dashboard. See [ERPNext quotation setup and pricing policy](docs/quotations.md) before enabling submission. This integration can create submitted documents in ERPNext.
 
 ## Factory sales monitoring
 

@@ -108,7 +108,27 @@ function finance(erp, days) {
  }`;
 }
 
-export function report(d, days, url, b, owner, erp) {
+function discounts(summary, url) {
+  const link = `<a href="${url}/quotations">Review quotations in WACRM</a>`;
+  if (!Array.isArray(summary?.staff)) return link + ' · Summary unavailable';
+  return `<h2>Quotation approvals · ${summary.pending} waiting</h2>${link} · ${summary.review} issuing or under review
+ ${
+   summary.staff.length
+     ? '<p>Latest issued revision per deal in this period · before GST</p>' +
+       table(
+         ['Employee', 'Quotes', 'List value', 'Discount', 'Net quoted'],
+         summary.staff.map((r) => [
+           r.employee,
+           r.quotes,
+           money(r.gross),
+           money(r.gross - r.net),
+           money(r.net),
+         ])
+       )
+     : ''
+ }`;
+}
+export function report(d, days, url, b, owner, erp, quotes) {
   const ready = Array.isArray(b?.reps);
   const reps = ready ? b.reps : [];
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WACRM · Daily sales brief</title>
@@ -207,6 +227,7 @@ ${
       )
     : ''
 }
+${owner ? discounts(quotes, url) : ''}
 ${owner ? '<h2 id="payments">ERPNext · orders and collections</h2>' + finance(erp, days) : ''}
 <h2>Recent activity</h2>${table(
     ['Time · IST', 'Team member', 'Action'],

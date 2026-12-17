@@ -27,7 +27,9 @@ for (const [role, status] of [
       }),
       rpc: async (name, args) => {
         queries++;
-        assert.ok(['sales_workspace', 'owner_brief'].includes(name));
+        assert.ok(
+          ['sales_workspace', 'owner_brief', 'quotation_summary'].includes(name)
+        );
         assert.deepEqual(args, { p_days: 30 });
         return {
           data: { calls: 0, team: [{ name: '<script>' }], activity: [] },
@@ -50,7 +52,7 @@ for (const [role, status] of [
     let body = '';
     for await (const chunk of res) body += chunk;
     assert.equal(res.statusCode, status);
-    assert.equal(queries, status === 200 ? 2 : 0);
+    assert.equal(queries, role === 'owner' ? 3 : status === 200 ? 2 : 0);
     if (status === 200) assert.match(body, /&lt;script&gt;/);
   });
 }
