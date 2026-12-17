@@ -1,4 +1,4 @@
--- Transactional smoke test for migrations 061–064 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–065 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
@@ -34,9 +34,25 @@ begin
       raise exception 'Context missing or leaked across accounts';
     end if;
 
+    perform set_config('request.jwt.claim.sub',owner_user::text,true);
+    set local role authenticated;
+    insert into public.sales_targets(account_id,profile_id,daily_followups,daily_won_inr)
+      values(tenant,rep,8,100000);
+    snapshot:=public.owner_brief(7);
+    if snapshot->'reps'->0->>'daily_followups' is distinct from '8' then
+      raise exception 'Owner target not reflected in brief';
+    end if;
+    reset role;
     perform set_config('request.jwt.claim.sub',agent_user::text,true);
     -- Exercise PostgREST's database role, not the privileged fixture owner.
     set local role authenticated;
+    begin
+      perform public.owner_brief(7);
+      raise exception 'Employee accessed owner brief';
+    exception when insufficient_privilege then null; end;
+    if exists(select 1 from public.sales_targets where account_id=tenant) then
+      raise exception 'Employee read team targets';
+    end if;
     if not exists(select 1 from public.deals where id=deal)
        or not exists(select 1 from public.call_logs where contact_id=contact) then
       raise exception 'Assigned employee cannot read own sales work';

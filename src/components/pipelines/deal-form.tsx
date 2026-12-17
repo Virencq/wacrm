@@ -82,6 +82,8 @@ export function DealForm({
     useState<Conversation | null>(null);
 
   const [saving, setSaving] = useState(false);
+  const [lossReason, setLossReason] = useState("");
+  const [competitor, setCompetitor] = useState("");
   const [statusAction, setStatusAction] = useState<DealStatus | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -93,6 +95,8 @@ export function DealForm({
   useEffect(() => {
     if (!open) return;
     setConfirmDelete(false);
+    setLossReason(deal?.loss_reason ?? "");
+    setCompetitor(deal?.competitor ?? "");
     setContactSearch("");
     setPickedContact(deal?.contact ?? null);
     if (deal) {
@@ -195,6 +199,7 @@ export function DealForm({
     setSaving(true);
 
     const payload = {
+      ...(deal?.status === "lost" ? {loss_reason: lossReason || null, competitor: competitor.trim() || null} : {}),
       title: title.trim(),
       value: parseFloat(value) || 0,
       currency,
@@ -250,11 +255,16 @@ export function DealForm({
 
   async function handleStatusChange(status: DealStatus) {
     if (!deal) return;
+    if (status === "lost" && !lossReason) {
+      toast.error("Select a loss reason before marking this deal lost.");
+      return;
+    }
     setStatusAction(status);
     const { error } = await supabase
       .from("deals")
-      .update({ status })
-      .eq("id", deal.id);
+      .update({ status, loss_reason: status === "lost" ? lossReason : null,
+        competitor: status === "lost" ? competitor.trim() || null : null })
+      .eq("id", deal.id).select("id").single();
     setStatusAction(null);
     if (error) {
       toast.error(t("toastFailedStatus"));
@@ -435,6 +445,17 @@ export function DealForm({
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                   {t("status")}
                 </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label>Loss reason
+                    <select className="block w-full rounded border bg-background p-2" value={lossReason} onChange={e => setLossReason(e.target.value)}>
+                      <option value="">Select if lost</option>
+                      {["Price","Delivery","Specification","Competitor","Budget","No response","Other"].map(reason => <option key={reason}>{reason}</option>)}
+                    </select>
+                  </label>
+                  <label>Competitor (optional)
+                    <Input maxLength={100} value={competitor} onChange={e => setCompetitor(e.target.value)} />
+                  </label>
+                </div>
                 <div className="flex gap-2">
                   <Button
                     type="button"

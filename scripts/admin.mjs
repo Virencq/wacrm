@@ -1,3 +1,5 @@
+import { report, saveTarget } from './brief.mjs';
+import { commercial } from './erpnext.mjs';
 import { accessGate, host, login } from './access.mjs';
 import { createServer } from 'node:http';
 import {
@@ -36,63 +38,6 @@ function session(req, res, remote) {
   );
 }
 
-const escape = (value) =>
-  String(value ?? '—')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
-function table(headings, rows) {
-  return (
-    '<div><table><thead><tr>' +
-    headings.map((h) => '<th>' + h + '</th>').join('') +
-    '</tr></thead><tbody>' +
-    rows
-      .map(
-        (row) =>
-          '<tr>' +
-          row.map((v) => '<td>' + escape(v) + '</td>').join('') +
-          '</tr>'
-      )
-      .join('') +
-    '</tbody></table></div>'
-  );
-}
-function report(data, days, crmUrl) {
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WACRM · Sales monitoring</title>
-<style>body{background:#f4f7fa;color:#193449;font:16px/1.5 system-ui;max-width:1050px;margin:auto;padding:4vw}div{overflow:auto;background:white;border-radius:12px;margin:16px 0}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:12px;border-bottom:1px solid #edf1f5}th,a{color:#00685c}nav a{margin-right:16px}h2{font-size:20px}</style>
-<nav><a href="${crmUrl}/dashboard">WACRM</a>${[1, 7, 30, 90].map((d) => `<a href="/?days=${d}">${d}d</a>`).join('')}</nav>
-<h1>Sales monitoring</h1>
-<h2>Open pipeline now</h2>
-${table(['Open', 'Due', 'Unscheduled', 'Unassigned'], [[data.open, data.due, data.unscheduled, data.unassigned]])}
-<h2>Last ${days} days</h2>
-${table(['AgentsOS calls', 'Deals won', 'Deals lost'], [[data.calls, data.won, data.lost]])}
-<h2>Team performance</h2>
-<p>Open, due and unscheduled counts are current. Completed follow-ups and wins use the selected period.</p>
-${table(
-  ['Team member', 'Open', 'Due', 'Unscheduled', 'Completed', 'Won'],
-  data.team.map((m) => [
-    m.name,
-    m.open,
-    m.due,
-    m.unscheduled,
-    m.completed,
-    m.won,
-  ])
-)}
-<h2>Recent activity</h2>
-${table(
-  ['Time (IST)', 'Team member', 'Action'],
-  data.activity.map((e) => [
-    new Date(e.created_at).toLocaleString('en-IN', {
-      timeZone: 'Asia/Kolkata',
-    }),
-    e.actor_name,
-    e.kind.replaceAll('_', ' '),
-  ])
-)}
-</html>`;
-}
-
 export function adminServer(
   client = session,
   port = 3000,
@@ -123,12 +68,21 @@ export function adminServer(
           req.headers['x-forwarded-host']
     )
       return fail(403, 'Forbidden');
+    const target = req.method === 'POST' && req.url === '/targets';
+    if (
+      target &&
+      (req.headers.origin !==
+        (remote ? 'https://' : 'http://') + req.headers.host ||
+        req.headers['content-type'] !== 'application/x-www-form-urlencoded')
+    )
+      return fail(403, 'Forbidden');
     const post =
       remote &&
       req.method === 'POST' &&
       ['/login', '/logout'].includes(req.url);
     if (
       !post &&
+      !target &&
       (req.method !== 'GET' || !/^\/(?:\?days=(1|7|30|90))?$/.test(req.url))
     )
       return fail(404, 'Unknown report');
@@ -142,13 +96,18 @@ export function adminServer(
         data: { user },
         error,
       } = await db.auth.getUser();
+      if (
+        target &&
+        (error || !user || (remote && user.email?.toLowerCase() !== email))
+      )
+        return fail(403, 'Sign in again');
       if (remote && (error || !user || user.email?.toLowerCase() !== email))
         return await login(req, res, db, email);
       if (error || !user)
         return fail(401, `Sign in at ${crmUrl} first and reload this page.`);
       const profile = await db
         .from('profiles')
-        .select('account_role')
+        .select('account_role,account_id')
         .eq('user_id', user.id)
         .single();
       if (
@@ -163,11 +122,28 @@ export function adminServer(
             ? 'Owner access required.'
             : 'Owner or administrator access required.'
         );
+      const owner = profile.data.account_role === 'owner';
+      if (target) {
+        if (!owner || !profile.data.account_id)
+          return fail(403, 'Owner required');
+        return await saveTarget(req, res, db, profile.data.account_id);
+      }
       const days = Number(req.url.split('=')[1] ?? 7);
       const result = await db.rpc('sales_workspace', { p_days: days });
       if (result.error || result.data?.calls == null)
         return fail(503, 'Team report unavailable');
-      const html = report(result.data, days, crmUrl);
+      const [extra, erp] = await Promise.all([
+        db.rpc('owner_brief', { p_days: days }),
+        owner ? commercial(profile.data.account_id, days) : null,
+      ]);
+      const html = report(
+        result.data,
+        days,
+        crmUrl,
+        extra.error ? null : extra.data,
+        owner,
+        erp
+      );
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(
         remote

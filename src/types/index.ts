@@ -408,6 +408,8 @@ export interface Deal {
   expected_close_date?: string;
   follow_up_at?: string | null;
   agentsos_link?: string | null;
+  loss_reason?: string | null;
+  competitor?: string | null;
   status?: DealStatus;
   created_at: string;
   updated_at?: string;
