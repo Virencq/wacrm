@@ -54,6 +54,12 @@ npm run dev
 
 Open http://localhost:3000.
 
+## Factory sales monitoring
+
+Sign in to the CRM at http://localhost:3000 as a workspace owner or admin. In a second terminal run `npm run admin` and open http://localhost:3001 in the same browser. Use the same hostname on both ports so the Supabase session is available. The monitor binds only to IPv4 loopback and exits if the port is occupied. Keep it private.
+
+Employees keep their current dashboard on port 3000. The separate read-only report uses migration 063 and the signed-in user’s permissions. Refresh for updated results. Manual softphone calls only appear in the AgentsOS count after synchronization. Wins count CRM deals, not ERPNext payments. Run `node --test scripts/admin.test.mjs` for local access tests. See [production acceptance](docs/factory-production-acceptance.md) for live checks.
+
 ## Native Windows setup
 
 For a production-style Windows 10/11 installation using PowerShell and Supabase Cloud, follow [docs/windows-setup.md](./docs/windows-setup.md). This setup does not require Docker or WSL.

@@ -29,6 +29,7 @@
   "packageManager": "npm@10.9.9",
   "scripts": {
     "dev": "next dev",
+    "admin": "node --env-file-if-exists=.env.local scripts/start-admin.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
