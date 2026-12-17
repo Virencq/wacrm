@@ -69,6 +69,7 @@ export function DealForm({
   const [stageId, setStageId] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
   const [expectedCloseDate, setExpectedCloseDate] = useState("");
+  const [followUp, setFollowUp] = useState("");
   const [notes, setNotes] = useState("");
 
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -103,6 +104,8 @@ export function DealForm({
       setStageId(deal.stage_id);
       setAssignedTo(deal.assigned_to ?? "");
       setExpectedCloseDate(deal.expected_close_date ?? "");
+      const due = deal.follow_up_at ? new Date(deal.follow_up_at) : null;
+      setFollowUp(due ? new Date(due.getTime()-due.getTimezoneOffset()*60000).toISOString().slice(0,16) : "");
       setNotes(deal.notes ?? "");
     } else {
       setTitle("");
@@ -112,6 +115,7 @@ export function DealForm({
       setStageId(defaultStageId || stages[0]?.id || "");
       setAssignedTo("");
       setExpectedCloseDate("");
+      setFollowUp("");
       setNotes("");
     }
   }, [open, deal, defaultStageId, stages, defaultCurrency]);
@@ -199,6 +203,7 @@ export function DealForm({
       assigned_to: assignedTo || null,
       notes: notes.trim() || null,
       expected_close_date: expectedCloseDate || null,
+      ...(followUp || deal?.follow_up_at ? {follow_up_at: followUp ? new Date(followUp).toISOString() : null} : {}),
     };
 
     if (deal) {
@@ -409,6 +414,10 @@ export function DealForm({
             </div>
 
             <div className="grid gap-2">
+              <Label htmlFor="sales-due">Follow-up · local time</Label>
+              <Input id="sales-due" type="datetime-local" value={followUp} onChange={e=>setFollowUp(e.target.value)} />
+              {deal?.agentsos_link && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1):3005\/)/.test(deal.agentsos_link) &&
+                <a className="text-sm underline" href={deal.agentsos_link} target="_blank" rel="noopener noreferrer">Open recording and transcript in AgentsOS</a>}
               <Label className="text-muted-foreground">{t("notes")}</Label>
               <Textarea
                 value={notes}
