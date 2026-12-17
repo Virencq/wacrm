@@ -1,0 +1,86 @@
+-- Transactional smoke test for migrations 061–063 on a fresh Supabase test DB.
+-- One statement for supabase db query; a private exception rolls back fixtures.
+do $$
+declare
+  owner_user uuid:=gen_random_uuid(); agent_user uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid();
+  tenant uuid; other_tenant uuid; rep uuid; pipeline uuid; deal uuid; contact uuid;
+  due timestamptz:=now()+interval '1 day';
+  rescheduled timestamptz:=now()+interval '2 days';
+  event jsonb; first_result jsonb; result jsonb; snapshot jsonb;
+  tel text:='+15550109999'; suppressed text:='+15550108888';
+begin
+  begin
+    insert into auth.users(id,email,raw_user_meta_data) values
+      (owner_user,owner_user||'@sales-test.invalid','{"full_name":"Test owner"}'::jsonb),
+      (agent_user,agent_user||'@sales-test.invalid','{"full_name":"Test agent"}'::jsonb),
+      (other_user,other_user||'@sales-test.invalid','{"full_name":"Other owner"}'::jsonb);
+    select account_id into strict tenant from public.profiles where user_id=owner_user;
+    select account_id into strict other_tenant from public.profiles where user_id=other_user;
+    update public.profiles set account_id=tenant,account_role='agent'
+      where user_id=agent_user returning id into rep;
+    insert into public.pipelines(account_id,user_id,name) values(tenant,owner_user,'Sales Pipeline') returning id into pipeline;
+    insert into public.pipeline_stages(pipeline_id,name,position) values(pipeline,'New Lead',0),(pipeline,'Qualified',1);
+    event:=jsonb_build_object('event_id',repeat('a',64),'phone',tel,'stage','new','summary','Initial call',
+      'started_at',now(),'follow_up',due,'link','http://localhost:3005/workflow/1/run/1');
+    first_result:=public.agentsos_call_v1(tenant,event);
+    deal:=(first_result->>'deal_id')::uuid;
+    contact:=(first_result->>'contact_id')::uuid;
+    if deal is null or (first_result->>'assigned_to')::uuid is distinct from rep
+       or first_result is distinct from public.agentsos_call_v1(tenant,event) then
+      raise exception 'Call retry/assignment failed';
+    end if;
+    if jsonb_array_length(public.agentsos_contact_context(tenant,tel)->'open_deals')<>1
+      or public.agentsos_contact_context(other_tenant,tel)->'contact' is distinct from 'null'::jsonb then
+      raise exception 'Context missing or leaked across accounts';
+    end if;
+
+    perform set_config('request.jwt.claim.sub',agent_user::text,true);
+    perform public.sales_follow_up_action(deal,due,'complete','Sent specifications',rescheduled);
+    snapshot:=public.sales_workspace(7,'all',0);
+    if (snapshot->>'open')::int<>1 or (snapshot->'team'->0->>'completed')::int<>1 then
+      raise exception 'Employee follow-up metrics not credited';
+    end if;
+    begin
+      perform public.sales_follow_up_action(deal,due,'complete','stale browser action',null);
+      raise exception 'Stale browser action was accepted';
+    exception when serialization_failure then null; end;
+
+    perform set_config('request.jwt.claim.sub','',true);
+    result:=public.agentsos_call_v1(tenant,event||jsonb_build_object(
+      'event_id',repeat('b',64),'stage','note','follow_up_deal_id',deal,'expected_follow_up_at',due,'follow_up',null));
+    if (result->>'follow_up_applied')::boolean then raise exception 'AI overwrote an employee reschedule'; end if;
+    result:=public.agentsos_call_v1(tenant,event||jsonb_build_object(
+      'event_id',repeat('c',64),'stage','note','follow_up_deal_id',deal,'expected_follow_up_at',rescheduled,'follow_up',null));
+    if not (result->>'follow_up_applied')::boolean or
+      (select follow_up_at from public.deals where id=deal) is not null then raise exception 'Matching callback did not complete'; end if;
+
+    perform public.agentsos_call_v1(tenant,event||jsonb_build_object('event_id',repeat('d',64),'stage','opt_out'));
+    result:=public.agentsos_call_v1(tenant,event||jsonb_build_object('event_id',repeat('e',64),'stage','qualified'));
+    if not (result->>'phone_opted_out')::boolean or result->'deal_id' is distinct from 'null'::jsonb then
+      raise exception 'Late call resurrected opted-out opportunity';
+    end if;
+
+    -- A suppression survives deletion and recreation of a contact.
+    insert into public.contacts(account_id,user_id,phone,name) values(tenant,owner_user,suppressed,'Opt-out fixture') returning id into contact;
+    perform set_config('request.jwt.claim.sub',agent_user::text,true);
+    perform public.sales_phone_opt_out(contact);
+    delete from public.contacts where id=contact;
+    if not (public.agentsos_contact_context(tenant,suppressed)->>'phone_opted_out')::boolean then
+      raise exception 'Deleted contact lost phone suppression';
+    end if;
+    insert into public.contacts(account_id,user_id,phone,name) values(tenant,owner_user,suppressed,'Re-import fixture') returning id into contact;
+    if (select phone_opted_out_at from public.contacts where id=contact) is null then
+      raise exception 'Reimport ignored suppression ledger';
+    end if;
+
+    perform set_config('request.jwt.claim.sub',other_user::text,true);
+    if (public.sales_workspace(7,'all',0)->>'open')::int<>0 then raise exception 'Cross-account dashboard leak'; end if;
+    begin
+      perform public.sales_follow_up_action(deal,null,'reschedule','foreign access',due);
+      raise exception 'Foreign account edited reminder';
+    exception when insufficient_privilege then null; end;
+    raise exception 'Roll back test fixtures' using errcode='ZX001';
+  exception when sqlstate 'ZX001' then
+    raise notice 'sales workspace functional checks passed';
+  end;
+end $$;

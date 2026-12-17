@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { CURRENCIES } from "@/lib/currency";
+import { signedInRunLink } from "@/lib/sales/run-link";
 import { contactSearchFilter } from "@/lib/contacts/search-filter";
 import {
   CONTACT_PICKER_LIMIT,
@@ -123,17 +124,17 @@ export function DealForm({
 
   // Load supporting data once the sheet is open
   useEffect(() => {
-    if (!open) return;
+    if (!open || !accountId) return;
     let cancelled = false;
     (async () => {
-      const p = await supabase.from("profiles").select("*").order("full_name");
+      const p = await supabase.from("profiles").select("*").eq("account_id", accountId).in("account_role", ["agent", "admin", "owner"]).order("full_name");
       if (cancelled) return;
       setProfiles((p.data ?? []) as Profile[]);
     })();
     return () => {
       cancelled = true;
     };
-  }, [open, supabase]);
+  }, [open, supabase, accountId]);
 
   useEffect(() => {
     if (!open || !accountId) return;
@@ -416,8 +417,9 @@ export function DealForm({
             <div className="grid gap-2">
               <Label htmlFor="sales-due">Follow-up · local time</Label>
               <Input id="sales-due" type="datetime-local" value={followUp} onChange={e=>setFollowUp(e.target.value)} />
-              {deal?.agentsos_link && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1):3005\/)/.test(deal.agentsos_link) &&
-                <a className="text-sm underline" href={deal.agentsos_link} target="_blank" rel="noopener noreferrer">Open recording and transcript in AgentsOS</a>}
+              {signedInRunLink(deal?.agentsos_link) && (
+                <a className="text-sm underline" href={signedInRunLink(deal?.agentsos_link)!} target="_blank" rel="noopener noreferrer">Open recording and transcript in AgentsOS</a>
+              )}
               <Label className="text-muted-foreground">{t("notes")}</Label>
               <Textarea
                 value={notes}

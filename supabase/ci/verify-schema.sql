@@ -171,6 +171,25 @@ BEGIN
     RAISE EXCEPTION 'anon can execute dashboard_overview — migration 059 grants are wrong';
   END IF;
 
+  IF to_regclass('public.sales_activity') IS NULL
+     OR to_regclass('public.sales_phone_opt_outs') IS NULL
+     OR to_regprocedure('public.sales_workspace(integer,text,integer)') IS NULL
+     OR to_regprocedure('public.sales_follow_up_action(uuid,timestamptz,text,text,timestamptz)') IS NULL
+     OR to_regprocedure('public.agentsos_contact_context(uuid,text)') IS NULL
+     OR to_regprocedure('public.sales_phone_opt_out(uuid)') IS NULL THEN
+    RAISE EXCEPTION 'sales workspace objects missing — migration 063 did not apply';
+  END IF;
+  IF has_function_privilege('anon', 'public.sales_workspace(integer,text,integer)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.sales_follow_up_action(uuid,timestamptz,text,text,timestamptz)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.agentsos_contact_context(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.agentsos_call_v1(uuid,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.agentsos_contact_context(uuid,text)', 'EXECUTE')
+     OR has_table_privilege('authenticated', 'public.sales_activity', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.sales_activity', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.sales_activity', 'DELETE') THEN
+    RAISE EXCEPTION 'sales workspace grants are unsafe — check migration 063';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

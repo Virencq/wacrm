@@ -16,6 +16,8 @@ describe('isApiScope', () => {
   it('includes dedicated voice-agent call scopes', () => {
     expect(isApiScope('calls:read')).toBe(true);
     expect(isApiScope('calls:write')).toBe(true);
+    expect(isApiScope('deals:read')).toBe(true);
+    expect(isApiScope('deals:write')).toBe(true);
     expect(normalizeScopes(['calls:read', 'calls:write'])).toEqual([
       'calls:read',
       'calls:write',

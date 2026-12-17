@@ -52,6 +52,8 @@ it. Grant the minimum.
 | `webhooks:manage`    | Register and manage outbound webhooks    |
 | `calls:read`          | Read AI/GSM call records                  |
 | `calls:write`         | Save AI/GSM call results                  |
+| `deals:read`          | Read CRM opportunities and callback context |
+| `deals:write`         | Apply AgentsOS sales outcomes |
 
 A key with **no scopes** still authenticates and can call
 `GET /api/v1/me` — useful for verifying a key works.
@@ -201,6 +203,26 @@ status, outcome, summary, duration and timestamps.
 
 See [Voice-agent integration](./voice-agent-integration.md) for a
 complete example and guidance on daily caps, scheduling and retries.
+
+### AgentsOS sales integration
+
+`GET /api/v1/calls/sales` checks readiness and `POST /api/v1/calls/sales`
+records sales-focused outcomes, updates contacts and open deals, and
+optionally reconciles an exact follow-up reminder. Both require
+`calls:write`, `contacts:write` and `deals:write`.
+
+`GET /api/v1/deals` lists open CRM opportunities and their contact
+information (scopes: `deals:read`, `contacts:read`). Use `due=true` for due
+reminders excluding recorded phone opt-outs and missing phone numbers.
+Standard cursor pagination and optional `contact_id` filter apply.
+
+`GET /api/v1/calls/context?phone=%2B919123456789` returns caller contact,
+phone opt-out, open opportunities, and latest call summary (scopes:
+`deals:read`, `contacts:read`, `calls:read`). Fail closed if unavailable;
+a missing opt-out does not constitute consent.
+
+Requires migrations 061–063. See [AgentsOS integration](./voice-agent-integration.md#agentsos-sales-integration-migrations-061063)
+for payloads, data ownership and safe callback reconciliation.
 
 ### `GET /api/v1/contacts`
 

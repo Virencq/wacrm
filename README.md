@@ -15,7 +15,8 @@ It is built with Next.js, React, TypeScript and Supabase. The application can ru
 - **Team access** — account-scoped workspaces with owner, admin, agent and viewer roles.
 - **Public API** — scoped API keys for integrations and automation.
 - **MCP server** — connect supported AI clients through the Model Context Protocol.
-- **AI calling integration** — store and retrieve call outcomes through the public API.
+- **Sales command centre** — owner-wide and employee-specific follow-up queues, assignments and recorded activity.
+- **AgentsOS integration** — account-scoped CRM context and opportunities, idempotent call results, follow-up reconciliation and signed-in recording links. AgentsOS owns calls; ERPNext owns commercial transactions.
 
 ## Technology
 
@@ -37,7 +38,7 @@ npm ci
 
 Edit `.env.local` and configure the Supabase URL, public key, service-role key, encryption key and Meta App Secret. Do not commit this file or expose server-side secrets to browser code.
 
-Apply the Supabase migrations:
+Apply the Supabase migrations (including 061, 062 and 063 for AgentsOS and the sales command centre) **before** starting the updated application:
 
 ```powershell
 npx supabase login

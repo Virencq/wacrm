@@ -29,6 +29,7 @@ import { OverviewHeader } from '@/components/dashboard/overview-header'
 import { PipelineCard } from '@/components/dashboard/pipeline-card'
 import { ReplyQueueCard } from '@/components/dashboard/reply-queue-card'
 import { SetupChecklist } from '@/components/dashboard/setup-checklist'
+import { SalesWorkspace } from '@/components/dashboard/sales-workspace'
 import { TeamCard } from '@/components/dashboard/team-card'
 
 const POLL_MS = 60_000
@@ -47,7 +48,7 @@ function DashboardPageInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const range = parseOverviewRange(searchParams.get('range'))
-  const { defaultCurrency, profile } = useAuth()
+  const { defaultCurrency, profile, accountId, canEditSettings, canSendMessages } = useAuth()
 
   const [overview, setOverview] = useState<DashboardOverview | null>(null)
   const [failed, setFailed] = useState(false)
@@ -130,16 +131,15 @@ function DashboardPageInner() {
     [overview, now],
   )
 
-  if (failed && !data) {
-    return (
+  const overviewFailed = failed && !data
+  const failure = overviewFailed ? (
       <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border py-16 text-center">
         <p className="text-sm text-muted-foreground">{t('loadFailed')}</p>
         <Button variant="outline" size="sm" onClick={() => refresh(range)}>
           {t('retry')}
         </Button>
       </div>
-    )
-  }
+    ) : null
 
   return (
     <div className="space-y-4">
@@ -151,7 +151,9 @@ function DashboardPageInner() {
         onRangeChange={handleRangeChange}
       />
 
-      {data && needsSetup(data.setup) ? (
+      {accountId && canSendMessages && <SalesWorkspace key={accountId} accountId={accountId} manager={canEditSettings} days={range} />}
+
+      {failure || (data && needsSetup(data.setup) ? (
         <SetupChecklist setup={data.setup} />
       ) : (
         <>
@@ -173,7 +175,7 @@ function DashboardPageInner() {
 
           <ActivityFeed items={activity} loading={activityLoading} />
         </>
-      )}
+      ))}
     </div>
   )
 }
