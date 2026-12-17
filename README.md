@@ -56,6 +56,8 @@ Open http://localhost:3000.
 
 ## Factory sales monitoring
 
+For Neway subdomains follow the [Cloudflare Tunnel setup](docs/cloudflare.md).
+
 On the Windows factory server, run `.\scripts\Start-Windows.ps1` once to start both dashboards. Sign in at http://127.0.0.1:3000 and open http://127.0.0.1:3001 in the same browser. Give employees only the [configured HTTPS dashboard URL](docs/windows-setup.md).
 
 For separate development servers, sign in to the CRM at http://localhost:3000 as a workspace owner or admin. In a second terminal run `npm run admin` and open http://localhost:3001 in the same browser. Use the same hostname on both ports so the Supabase session is available. The monitor binds only to IPv4 loopback and exits if the port is occupied. Keep it private.

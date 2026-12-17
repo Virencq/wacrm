@@ -18,12 +18,24 @@ const next = fileURLToPath(
 );
 const monitor = adminServer(undefined, port);
 const sales = salesHttps(port);
+const tokenFile = process.env.WACRM_TUNNEL_TOKEN_FILE;
+if (
+  tokenFile &&
+  (port !== 3000 ||
+    sales ||
+    !process.env.WACRM_ACCESS_AUD ||
+    process.env.NEXT_PUBLIC_SITE_URL !== 'https://crm.neway.asia')
+)
+  throw Error('Check tunnel settings in docs/cloudflare.md');
+let tunnel;
 let crm;
 let stopping = false;
 function shutdown(code) {
   if (stopping) return;
   stopping = true;
   process.exitCode = code;
+  if (tunnel?.pid && tunnel.exitCode === null && !tunnel.signalCode)
+    tunnel.kill();
   sales?.close();
   sales?.closeAllConnections();
   monitor.close();
@@ -54,6 +66,43 @@ monitor.listen(3001, '127.0.0.1', () => {
       new URL('/dashboard', process.env.NEXT_PUBLIC_SITE_URL).href
     )
   );
+  if (tokenFile) {
+    // Start the connector only after this CRM process owns its port.
+    const check = async () => {
+      if (stopping) return;
+      try {
+        const response = await fetch('http://127.0.0.1:3000/login', {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(4000),
+        });
+        await response.body?.cancel();
+        if (!response.ok) throw Error();
+      } catch {
+        if (!stopping) setTimeout(check, 1500);
+        return;
+      }
+      if (stopping) return;
+      tunnel = spawn(
+        'cloudflared',
+        ['tunnel', 'run', '--token-file', tokenFile],
+        {
+          stdio: 'inherit',
+          env: {
+            PATH: process.env.PATH,
+            SystemRoot: process.env.SystemRoot,
+            HOME: process.env.HOME,
+            USERPROFILE: process.env.USERPROFILE,
+          },
+        }
+      );
+      tunnel.once('error', (err) => {
+        console.error(err.message);
+        shutdown(1);
+      });
+      tunnel.once('exit', () => shutdown(1));
+    };
+    crm.once('spawn', () => setTimeout(check, 2000));
+  }
   crm.once('error', (error) => {
     console.error('CRM failed:', error.message);
     shutdown(1);

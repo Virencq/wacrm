@@ -54,3 +54,64 @@ for (const [role, status] of [
     if (status === 200) assert.match(body, /&lt;script&gt;/);
   });
 }
+
+import { accessGate, host } from './access.mjs';
+import { generateKeyPair, SignJWT } from 'jose';
+test('remote monitoring requires both valid Access identity and matching CRM account', async (t) => {
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const gate = accessGate(
+    { WACRM_ACCESS_TEAM: 'example', WACRM_ACCESS_AUD: 'monitor' },
+    publicKey
+  );
+  const token = (aud, exp) =>
+    new SignJWT({ email: 'owner@example.com' })
+      .setSubject('a')
+      .setProtectedHeader({ alg: 'RS256' })
+      .setAudience(aud)
+      .setIssuer('https://example.cloudflareaccess.com')
+      .setExpirationTime(exp)
+      .sign(privateKey);
+  let email;
+  const server = adminServer(
+    () => ({
+      auth: {
+        getUser: async () => ({
+          data: { user: email ? { email, id: 'a' } : null },
+        }),
+      },
+      from: () => ({
+        select: () => ({
+          eq: () => ({ single: () => ({ data: { account_role: 'owner' } }) }),
+        }),
+      }),
+      rpc: () => ({ data: { calls: 1, team: [], activity: [] } }),
+    }),
+    3000,
+    gate
+  );
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const status = (jwt) =>
+    new Promise((resolve, reject) =>
+      get(
+        {
+          hostname: '127.0.0.1',
+          port: server.address().port,
+          headers: { host, 'cf-access-jwt-assertion': jwt },
+        },
+        (r) => {
+          r.resume();
+          resolve(r.statusCode);
+        }
+      ).on('error', reject)
+    );
+  assert.equal(await status(''), 403);
+  assert.equal(await status(await token('wrong', '5m')), 403);
+  assert.equal(await status(await token('monitor', 1)), 403);
+  const valid = await token('monitor', '5m');
+  assert.equal(await status(valid), 401);
+  email = 'other@example.com';
+  assert.equal(await status(valid), 401);
+  email = 'owner@example.com';
+  assert.equal(await status(valid), 200);
+});
