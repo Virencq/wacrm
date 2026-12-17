@@ -27,6 +27,10 @@ export function accessGate(env = process.env, key) {
   };
 }
 
+// Only verified Access identities reach this endpoint. Count before awaiting
+// Supabase so concurrent requests cannot exceed the same account's budget.
+const attempts = new Map();
+const interval = 15 * 60 * 1000;
 export async function login(req, res, db, email) {
   if (req.method === 'POST') {
     if (
@@ -45,7 +49,21 @@ export async function login(req, res, db, email) {
     }
     const password = new URLSearchParams(body).get('password');
     if (password) {
+      const now = Date.now();
+      for (const [id, bucket] of attempts)
+        if (bucket.until <= now) attempts.delete(id);
+      const bucket = attempts.get(email) ?? { count: 0, until: now + interval };
+      if (bucket.count >= 5) {
+        return res
+          .writeHead(429, {
+            'Retry-After': String(Math.ceil((bucket.until - now) / 1000)),
+          })
+          .end('Too many attempts. Try again later.');
+      }
+      bucket.count++;
+      attempts.set(email, bucket);
       const { error } = await db.auth.signInWithPassword({ email, password });
+      if (!error) attempts.delete(email);
       if (!error) return res.writeHead(303, { Location: '/' }).end();
     }
   }

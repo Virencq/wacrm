@@ -1,4 +1,4 @@
--- Transactional smoke test for migrations 061–063 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–064 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
@@ -35,13 +35,38 @@ begin
     end if;
 
     perform set_config('request.jwt.claim.sub',agent_user::text,true);
+    -- Exercise PostgREST's database role, not the privileged fixture owner.
+    set local role authenticated;
+    if not exists(select 1 from public.deals where id=deal)
+       or not exists(select 1 from public.call_logs where contact_id=contact) then
+      raise exception 'Assigned employee cannot read own sales work';
+    end if;
+    delete from public.contacts where id=contact;
+    if found then raise exception 'Agent deleted customer'; end if;
+    delete from public.deals where id=deal;
+    if found then raise exception 'Agent deleted deal'; end if;
+    begin
+      update public.deals set assigned_to=null where id=deal;
+      raise exception 'Agent changed assignment';
+    exception when insufficient_privilege then null; end;
+    reset role;
+    update public.deals set assigned_to=(select id from public.profiles where user_id=owner_user) where id=deal;
+    set local role authenticated;
+    if exists(select 1 from public.deals where id=deal)
+       or exists(select 1 from public.call_logs where contact_id=contact) then
+      raise exception 'Reassignment leaked deal or call history';
+    end if;
+    update public.deals set title='Denied' where id=deal;
+    if found then raise exception 'Employee updated reassigned deal'; end if;
+    reset role;
+    update public.deals set assigned_to=rep where id=deal;
     perform public.sales_follow_up_action(deal,due,'complete','Sent specifications',rescheduled);
     snapshot:=public.sales_workspace(7,'all',0);
     if (snapshot->>'open')::int<>1 or (snapshot->'team'->0->>'completed')::int<>1 then
       raise exception 'Employee follow-up metrics not credited';
     end if;
     begin
-      perform public.sales_follow_up_action(deal,due,'complete','stale browser action',null);
+    perform public.sales_follow_up_action(deal,due,'complete','stale browser action',null);
       raise exception 'Stale browser action was accepted';
     exception when serialization_failure then null; end;
 

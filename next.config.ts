@@ -6,7 +6,7 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 /**
  * Baseline security headers applied to every response.
  *
- * CSP ships as `Content-Security-Policy-Report-Only` so the browser
+ * The full resource policy ships as `Content-Security-Policy-Report-Only` so the browser
  * surfaces violations in the console without blocking anything — once
  * we have confidence nothing legit trips it (two deploys, a pass on
  * every route), flip the key to `Content-Security-Policy` to enforce.
@@ -31,6 +31,10 @@ const SECURITY_HEADERS = [
     // the camera / geolocation / etc.
     key: "Permissions-Policy",
     value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
+  },
+  {
+    key: "Content-Security-Policy",
+    value: "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
   },
   {
     key: "Content-Security-Policy-Report-Only",

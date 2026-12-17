@@ -118,3 +118,38 @@ test('remote monitoring requires both valid Access identity and matching CRM acc
   for (role of ['admin', 'agent', 'viewer'])
     assert.equal(await status(valid), 403);
 });
+
+import { login } from './access.mjs';
+import { Readable } from 'node:stream';
+test('remote password attempts are bounded per verified email', async () => {
+  let calls = 0;
+  const db = {
+    auth: {
+      signInWithPassword: async () => {
+        calls++;
+        return { error: true };
+      },
+    },
+  };
+  async function submit(email, origin = 'https://' + host) {
+    const req = Object.assign(Readable.from(['password=invalid']), {
+      method: 'POST',
+      url: '/login',
+      headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
+    });
+    const res = {
+      writeHead(status) {
+        this.status = status;
+        return this;
+      },
+      end() {},
+    };
+    await login(req, res, db, email);
+    return res.status;
+  }
+  assert.equal(await submit('a@example.com', 'https://crm.neway.asia'), 403);
+  for (let i = 0; i < 5; i++) assert.equal(await submit('a@example.com'), 401);
+  assert.equal(await submit('a@example.com'), 429);
+  assert.equal(calls, 5);
+  assert.equal(await submit('b@example.com'), 401);
+});

@@ -61,7 +61,7 @@ export function DealForm({
 }: DealFormProps) {
   const t = useTranslations("Pipelines.form");
   const supabase = createClient();
-  const { accountId, defaultCurrency } = useAuth();
+  const { accountId, defaultCurrency, profile, canEditSettings } = useAuth();
 
   const [title, setTitle] = useState("");
   const [value, setValue] = useState("");
@@ -201,7 +201,7 @@ export function DealForm({
       contact_id: contactId,
       pipeline_id: pipelineId,
       stage_id: stageId,
-      assigned_to: assignedTo || null,
+      assigned_to: canEditSettings ? assignedTo || null : profile?.id ?? null,
       notes: notes.trim() || null,
       expected_close_date: expectedCloseDate || null,
       ...(followUp || deal?.follow_up_at ? {follow_up_at: followUp ? new Date(followUp).toISOString() : null} : {}),
@@ -211,7 +211,7 @@ export function DealForm({
       const { error } = await supabase
         .from("deals")
         .update(payload)
-        .eq("id", deal.id);
+        .eq("id", deal.id).select("id").single();
       if (error) {
         toast.error(t("toastFailedSave"));
         setSaving(false);
@@ -401,7 +401,8 @@ export function DealForm({
             <div className="grid gap-2">
               <Label className="text-muted-foreground">{t("assignedTo")}</Label>
               <select
-                value={assignedTo}
+                disabled={!canEditSettings}
+                value={canEditSettings ? assignedTo : profile?.id ?? ""}
                 onChange={(e) => setAssignedTo(e.target.value)}
                 className="h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary"
               >
@@ -499,7 +500,7 @@ export function DealForm({
               </Button>
             </div>
 
-            {deal &&
+            {deal && canEditSettings &&
               (confirmDelete ? (
                 <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs">
                   <span className="text-red-300">{t("deletePrompt")}</span>

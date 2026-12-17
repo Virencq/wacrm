@@ -38,7 +38,7 @@ npm ci
 
 Edit `.env.local` and configure the Supabase URL, public key, service-role key, encryption key and Meta App Secret. Do not commit this file or expose server-side secrets to browser code.
 
-Apply the Supabase migrations (including 061, 062 and 063 for AgentsOS and the sales command centre) **before** starting the updated application:
+Apply the Supabase migrations (including 061 through 064 for AgentsOS and the sales command centre) **before** starting the updated application:
 
 ```powershell
 npx supabase login
@@ -90,6 +90,11 @@ npm run build
 ```
 
 ## Security
+
+Apply migration 064 before onboarding employees. In the browser, agents can work on their own deals and see calls linked to those deals. Owners and admins manage assignments, unassigned work, unlinked call records and deletion of contacts and deals. Viewers no longer have direct deal access. Shared contacts, notes, inbox data and aggregate reports require separate review. Keep service-role credentials and integration API keys off employee machines. Test permissions with real accounts after migration.
+
+Remote monitoring limits password submissions to five per verified Access email per 15 minutes per process. Successful login clears the counter. Enforce MFA at the identity provider and configure rate limits in Supabase Auth for the main CRM.
+
 
 Never commit `.env.local`, API keys, service-role credentials, WhatsApp tokens or encryption keys. Report security vulnerabilities privately through [GitHub Security Advisories](https://github.com/Virencq/wacrm/security/advisories/new).
 
