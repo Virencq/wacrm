@@ -72,6 +72,7 @@ test('remote monitoring requires both valid Access identity and matching CRM acc
       .setExpirationTime(exp)
       .sign(privateKey);
   let email;
+  let role = 'owner';
   const server = adminServer(
     () => ({
       auth: {
@@ -81,7 +82,7 @@ test('remote monitoring requires both valid Access identity and matching CRM acc
       },
       from: () => ({
         select: () => ({
-          eq: () => ({ single: () => ({ data: { account_role: 'owner' } }) }),
+          eq: () => ({ single: () => ({ data: { account_role: role } }) }),
         }),
       }),
       rpc: () => ({ data: { calls: 1, team: [], activity: [] } }),
@@ -114,4 +115,6 @@ test('remote monitoring requires both valid Access identity and matching CRM acc
   assert.equal(await status(valid), 401);
   email = 'owner@example.com';
   assert.equal(await status(valid), 200);
+  for (role of ['admin', 'agent', 'viewer'])
+    assert.equal(await status(valid), 403);
 });

@@ -23,7 +23,6 @@ if (
   tokenFile &&
   (port !== 3000 ||
     sales ||
-    !process.env.WACRM_ACCESS_AUD ||
     process.env.NEXT_PUBLIC_SITE_URL !== 'https://crm.neway.asia')
 )
   throw Error('Check tunnel settings in docs/cloudflare.md');
@@ -51,6 +50,19 @@ monitor.once('error', (error) => {
 monitor.listen(3001, '127.0.0.1', () => {
   if (stopping) return monitor.close();
   console.log('Owner monitoring http://127.0.0.1:3001');
+  if (process.env.NEXT_PUBLIC_SITE_URL === 'https://crm.neway.asia') {
+    console.log('Sales route: crm.neway.asia -> 127.0.0.1:' + port);
+    console.log(
+      process.env.WACRM_ACCESS_AUD
+        ? 'Owner route: admin-crm.neway.asia -> 127.0.0.1:3001 (Access required)'
+        : 'Remote monitoring disabled. Configure Access before adding the owner route.'
+    );
+    console.log(
+      tokenFile
+        ? 'Starting managed connector after CRM readiness check.'
+        : 'Use an external cloudflared service for public access.'
+    );
+  }
   crm = spawn(
     process.execPath,
     [next, 'start', '--hostname', '127.0.0.1', '--port', String(port)],

@@ -153,9 +153,16 @@ export function adminServer(
         .single();
       if (
         profile.error ||
-        !['owner', 'admin'].includes(profile.data?.account_role)
+        !(remote ? ['owner'] : ['owner', 'admin']).includes(
+          profile.data?.account_role
+        )
       )
-        return fail(403, 'Owner or administrator access required.');
+        return fail(
+          403,
+          remote
+            ? 'Owner access required.'
+            : 'Owner or administrator access required.'
+        );
       const days = Number(req.url.split('=')[1] ?? 7);
       const result = await db.rpc('sales_workspace', { p_days: days });
       if (result.error || result.data?.calls == null)
