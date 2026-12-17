@@ -45,10 +45,10 @@ function table(headings, rows) {
     '</tbody></table></div>'
   );
 }
-function report(data, days) {
+function report(data, days, crmUrl) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WACRM · Sales monitoring</title>
 <style>body{background:#f4f7fa;color:#193449;font:16px/1.5 system-ui;max-width:1050px;margin:auto;padding:4vw}div{overflow:auto;background:white;border-radius:12px;margin:16px 0}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:12px;border-bottom:1px solid #edf1f5}th,a{color:#00685c}nav a{margin-right:16px}h2{font-size:20px}</style>
-<nav><a href="http://localhost:3000/dashboard">WACRM</a>${[1, 7, 30, 90].map((d) => `<a href="/?days=${d}">${d}d</a>`).join('')}</nav>
+<nav><a href="${crmUrl}/dashboard">WACRM</a>${[1, 7, 30, 90].map((d) => `<a href="/?days=${d}">${d}d</a>`).join('')}</nav>
 <h1>Sales monitoring</h1>
 <h2>Open pipeline now</h2>
 ${table(['Open', 'Due', 'Unscheduled', 'Unassigned'], [[data.open, data.due, data.unscheduled, data.unassigned]])}
@@ -81,7 +81,7 @@ ${table(
 </html>`;
 }
 
-export function adminServer(client = session) {
+export function adminServer(client = session, port = 3000) {
   return createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader(
@@ -100,6 +100,7 @@ export function adminServer(client = session) {
       return fail(403, 'Forbidden');
     if (req.method !== 'GET' || !/^\/(?:\?days=(1|7|30|90))?$/.test(req.url))
       return fail(404, 'Unknown report');
+    const crmUrl = `http://${req.headers.host.split(':')[0]}:${port}`;
     try {
       const db = client(req, res);
       const {
@@ -107,10 +108,7 @@ export function adminServer(client = session) {
         error,
       } = await db.auth.getUser();
       if (error || !user)
-        return fail(
-          401,
-          'Sign in at http://localhost:3000 first and reload this page.'
-        );
+        return fail(401, `Sign in at ${crmUrl} first and reload this page.`);
       const profile = await db
         .from('profiles')
         .select('account_role')
@@ -125,7 +123,7 @@ export function adminServer(client = session) {
       const result = await db.rpc('sales_workspace', { p_days: days });
       if (result.error || result.data?.calls == null)
         return fail(503, 'Team report unavailable');
-      const html = report(result.data, days);
+      const html = report(result.data, days, crmUrl);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
     } catch {

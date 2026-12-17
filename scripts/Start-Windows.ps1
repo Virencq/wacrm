@@ -25,6 +25,6 @@ if ($Build -or -not (Test-Path (Join-Path $RepoRoot '.next\BUILD_ID'))) {
     npm run build
     if ($LASTEXITCODE -ne 0) { throw "Build failed: exit code $LASTEXITCODE" }
 }
-Write-Host "WACRM listening at http://127.0.0.1:$Port. Keep this window open; Ctrl+C stops the app." -ForegroundColor Green
-npm run start -- --hostname 127.0.0.1 --port $Port
+Write-Host "Starting CRM and owner monitoring. Keep this window open. Ctrl+C stops both." -ForegroundColor Cyan
+node --env-file=.env.local (Join-Path $PSScriptRoot 'factory.mjs') $Port
 exit $LASTEXITCODE

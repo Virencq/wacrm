@@ -66,14 +66,25 @@ The project reference is the subdomain in the Supabase project URL. The CLI will
 
     .\scripts\Start-Windows.ps1
 
-The script builds the production app if no build exists and starts it bound to 127.0.0.1 on port 3000. Open http://127.0.0.1:3000.
+Run this only on the factory server. It builds the production app if needed and starts both loopback listeners. Sign in at http://127.0.0.1:3000 as an owner or admin, then open http://127.0.0.1:3001 in the same browser. Port 3001 is reserved. Do not run `npm run admin` separately.
 
-Other options:
+For employee PCs on the factory network, reserve the server's private IP in the router. Either use the HTTPS proxy in section 5 or enable the built-in HTTPS listener by setting these values in `.env.local` on the server (replace examples).
+
+```dotenv
+WACRM_LAN_IP=192.168.1.50
+NEXT_PUBLIC_SITE_URL=https://192.168.1.50
+WACRM_TLS_CERT=C:/WACRM-certs/fullchain.pem
+WACRM_TLS_KEY=C:/WACRM-certs/key.pem
+```
+
+Use a certificate trusted by the sales PCs with the IP in its subject alternative names, or use a matching DNS name in NEXT_PUBLIC_SITE_URL that resolves to the private IP. Store the private key outside the repository with access limited to the server account. Leave WACRM_LAN_IP unset for loopback only. Reserve TCP 443 for this listener. Restrict Windows Firewall to the Private profile and the factory subnet, and do not forward this port on the router. Allow the HTTPS origin and required auth callbacks in Supabase. Rebuild with `.\scripts\Start-Windows.ps1 -Build` after changing the site URL.
+
+Give each employee only the printed HTTPS dashboard URL and their own login. Verify login from an employee PC without certificate warnings. Guest Wi-Fi or device isolation may block access. No Node installation or startup scripts are needed on employee PCs. Supabase Cloud still needs internet access.
 
     .\scripts\Start-Windows.ps1 -Port 3100
     .\scripts\Start-Windows.ps1 -Build
 
-Keep the PowerShell window open. Press Ctrl+C to stop WACRM.
+Keep the PowerShell window open. Press Ctrl+C to stop both services or run `.\scripts\Stop-Windows.ps1` in another terminal with the same CRM port. For a scheduled launch, stop the scheduled task first to prevent automatic restart. When upgrading from the single-server launcher, close its window and any standalone admin process before starting the new version.
 
 To install an optional Task Scheduler entry that launches WACRM at the current user's next sign-in:
 
