@@ -8,7 +8,11 @@ $envFile = Join-Path $RepoRoot '.env.local'
 if (-not (Test-Path $envFile)) { throw "Missing .env.local. Run .\scripts\Setup-Windows.ps1 first." }
 
 $envText = Get-Content $envFile -Raw
-foreach ($key in @('NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','ENCRYPTION_KEY','META_APP_SECRET')) {
+$meta = [regex]::Match($envText, '(?m)^META_APP_SECRET=(.*)$')
+if (-not $meta.Success -or $meta.Groups[1].Value -notmatch '[a-zA-Z0-9]' -or $meta.Groups[1].Value -match 'your-|placeholder|example|change[-_]?me|replace[-_]?me') {
+    Write-Warning "Check META_APP_SECRET before connecting WhatsApp. CRM can run without it. Inbound webhooks require a valid Meta app secret."
+}
+foreach ($key in @('NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','ENCRYPTION_KEY')) {
     $m = [regex]::Match($envText, "(?m)^$key=(.*)$")
     if (-not $m.Success -or [string]::IsNullOrWhiteSpace($m.Groups[1].Value) -or $m.Groups[1].Value -match 'your-|placeholder|example') {
         throw "Missing or placeholder value for $key in .env.local."
