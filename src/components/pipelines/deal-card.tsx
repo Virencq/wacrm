@@ -27,6 +27,7 @@ function initials(name?: string, fallback?: string) {
 }
 
 export function DealCard({ deal, stage, onEdit, isOverlay }: DealCardProps) {
+  const form = useTranslations("Pipelines.form");
   const t = useTranslations("Pipelines.card");
   const locale = useLocale();
   const contactLabel = deal.contact?.name || deal.contact?.phone || t("noContact");
@@ -59,6 +60,12 @@ export function DealCard({ deal, stage, onEdit, isOverlay }: DealCardProps) {
         <h4 className="flex-1 text-sm font-semibold leading-snug text-foreground break-words">
           {deal.title}
         </h4>
+        {deal.status === "open" && deal.lead_temperature && (
+          <span className="inline-flex items-center gap-1 text-xs font-medium">
+            <span aria-hidden className={`size-2 rounded-full ${{hot: "bg-rose-500", warm: "bg-amber-500", cold: "bg-sky-500"}[deal.lead_temperature]}`} />
+            {form(deal.lead_temperature)}
+          </span>
+        )}
         {deal.status === "won" && (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
             <Check className="h-3 w-3" />

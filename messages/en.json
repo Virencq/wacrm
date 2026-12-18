@@ -17,7 +17,7 @@
     "linkInvalid": "That link couldn’t be used to sign you in. If you were confirming your email, it may already be verified — just sign in below. For a password reset, request a new link and open it in the same browser you requested it from."
   },
   "Sidebar": {
-    "title": "CRM Template for WhatsApp",
+    "title": "WACRM",
     "primaryNav": "Primary",
     "dashboard": "Dashboard",
     "inbox": "Inbox",
@@ -796,6 +796,15 @@
       "lost": "Lost"
     },
     "form": {
+      "rating": "Lead rating",
+      "hot": "Hot",
+      "warm": "Warm",
+      "cold": "Cold",
+      "unrated": "Not rated",
+      "choosePipeline": "Choose a pipeline",
+      "setupPipeline": "Open Pipelines to set up stages",
+      "pipelineError": "Could not load pipelines",
+      "dealsError": "Could not load deals",
       "editDeal": "Edit Deal",
       "newDeal": "New Deal",
       "title": "Title",
@@ -1628,6 +1637,11 @@
       "loading": "Loading…"
     },
     "members": {
+      "company": "Company name",
+      "saveCompany": "Save",
+      "companyHelp": "Shown to your team in the sidebar and invitations. Personal names stay the same.",
+      "companySaved": "Company name saved",
+      "companyError": "Could not save the company name",
       "title": "Team members",
       "description": "People with access to this account. Roles control what each teammate can do.",
       "inviteMember": "Invite member",
@@ -2269,7 +2283,7 @@
     "titleJoin": "Create account & join",
     "title": "Create account",
     "descJoin": "Verify your email, then accept the invitation to join your team.",
-    "desc": "Get started with CRM Template for WhatsApp",
+    "desc": "Get started with WACRM",
     "fullNameLabel": "Full name",
     "fullNamePlaceholder": "John Doe",
     "emailLabel": "Email",
@@ -2461,7 +2475,7 @@
     "lastMessage": " Last customer message: “{message}”"
   },
   "Metadata": {
-    "description": "Self-hostable CRM template for WhatsApp."
+    "description": "Manage customer conversations, sales and follow-ups in WACRM."
   },
   "Currency": {
     "USD": "US Dollar",

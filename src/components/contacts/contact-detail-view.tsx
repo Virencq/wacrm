@@ -4,10 +4,13 @@ import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { addContactTag, deleteContactTag } from '@/lib/contacts/tag-api';
 import { useAuth } from '@/hooks/use-auth';
+import Link from 'next/link';
+import { DealForm } from '@/components/pipelines/deal-form';
+import type { PipelineStage } from '@/types';
 import { ContactCallHistory } from './contact-call-history';
 import { formatCurrency } from '@/lib/currency';
 import { toast } from 'sonner';
-import type { Contact, Tag, ContactTag, ContactNote, CustomField, ContactCustomValue, Deal, MessageTemplate } from '@/types';
+import type { Contact, Tag, ContactNote, CustomField, Deal, MessageTemplate } from '@/types';
 import {
   TemplatePicker,
   type TemplateSendValues,
@@ -25,8 +28,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Phone,
   Mail,
@@ -37,8 +38,6 @@ import {
   Plus,
   Trash2,
   Save,
-  X,
-  DollarSign,
   LayoutTemplate,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -59,6 +58,7 @@ export function ContactDetailView({
   contactId,
   onUpdated,
 }: ContactDetailViewProps) {
+  const form = useTranslations('Pipelines.form');
   const t = useTranslations('Contacts.detailView');
   const locale = useLocale();
   const supabase = createClient();
@@ -99,6 +99,8 @@ export function ContactDetailView({
   const [loadingCustom, setLoadingCustom] = useState(false);
 
   // Deals tab
+  const [dealError, setDealError] = useState(false);
+  const [editing, setEditing] = useState<Deal | null>(null);
   const [deals, setDeals] = useState<Deal[]>([]);
   const [loadingDeals, setLoadingDeals] = useState(false);
 
@@ -176,11 +178,12 @@ export function ContactDetailView({
   const fetchDeals = useCallback(async () => {
     if (!contactId) return;
     setLoadingDeals(true);
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('deals')
       .select('*, stage:pipeline_stages(*)')
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false });
+    setDealError(!!error);
     setDeals((data ?? []) as Deal[]);
     setLoadingDeals(false);
   }, [contactId, supabase]);
@@ -706,10 +709,17 @@ export function ContactDetailView({
 
               {/* Deals Tab */}
               <TabsContent value="deals" className="flex-1 overflow-y-auto px-4 py-3">
+                {canSendMessages && accountId && contact.id === contactId && (
+                  <ContactDealActions key={accountId + contactId} accountId={accountId} contact={contact}
+                    editing={editing?.contact_id === contactId ? editing : null} clearEdit={() => setEditing(null)}
+                    onSaved={() => { void fetchDeals(); onUpdated(); }} />
+                )}
                 {loadingDeals ? (
                   <div className="flex items-center justify-center py-8">
                     <Loader2 className="size-5 animate-spin text-primary" />
                   </div>
+                ) : dealError ? (
+                  <p role="alert" className="text-sm text-destructive">{form('dealsError')}</p>
                 ) : deals.length === 0 ? (
                   <p className="text-xs text-muted-foreground">{t('dealsTab.noDeals')}</p>
                 ) : (
@@ -723,6 +733,11 @@ export function ContactDetailView({
                           <p className="text-sm font-medium text-foreground">
                             {deal.title}
                           </p>
+                          {canSendMessages && deal.contact_id === contactId && (
+                            <button type="button" className="text-xs underline" onClick={() => setEditing(deal)}>
+                              {form('editDeal')}
+                            </button>
+                          )}
                           {deal.stage && (
                             <span
                               className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
@@ -737,12 +752,13 @@ export function ContactDetailView({
                         </div>
                         <div className="mt-1.5 flex items-center justify-between text-xs text-muted-foreground">
                           <span className="flex items-center gap-1">
-                            <DollarSign className="size-3" />
+
                             {formatCurrency(
                               deal.value ?? 0,
                               deal.currency || defaultCurrency,
                             )}
                           </span>
+                          {deal.status === 'open' && deal.lead_temperature && <span>{form(deal.lead_temperature)}</span>}
                           {deal.status && deal.status !== 'open' && (
                             <span
                               className={
@@ -776,5 +792,56 @@ export function ContactDetailView({
       onSelect={handleSendTemplate}
     />
     </>
+  );
+}
+
+
+type DealPipeline = { id: string; name: string; stages: PipelineStage[] };
+
+function ContactDealActions({ accountId, contact, editing, clearEdit, onSaved }: {
+  accountId: string;
+  contact: Contact;
+  editing: Deal | null;
+  clearEdit: () => void;
+  onSaved: () => void;
+}) {
+  const t = useTranslations('Pipelines.form');
+  const [pipelines, setPipelines] = useState<DealPipeline[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [selected, setSelected] = useState('');
+  const [adding, setAdding] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const { data, error } = await createClient().from('pipelines')
+        .select('id,name,stages:pipeline_stages(*)').eq('account_id', accountId).order('created_at');
+      if (!active) return;
+      if (error) throw error;
+      const rows = (data as DealPipeline[]).filter((p) => p.stages.length);
+      for (const row of rows) row.stages.sort((a, b) => a.position - b.position);
+      setPipelines(rows);
+    }
+    void load().catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [accountId]);
+
+  if (failed) return <p role="alert">{t('pipelineError')}</p>;
+  if (!pipelines) return <Loader2 className="size-4 animate-spin" />;
+  const pipeline = pipelines.find((p) => p.id === (editing?.pipeline_id || selected || pipelines[0]?.id));
+  if (!pipeline) return <Link href="/pipelines" className="mb-3 block text-sm underline">{t('setupPipeline')}</Link>;
+  return (
+    <div className="mb-3 flex items-center gap-2">
+      {pipelines.length > 1 && (
+        <select className="min-w-0 flex-1 rounded-lg border bg-background p-2 text-sm"
+          aria-label={t('choosePipeline')} value={pipeline.id} onChange={(e) => setSelected(e.target.value)}>
+          {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      )}
+      <Button size="sm" onClick={() => setAdding(true)}><Plus className="size-4" />{t('newDeal')}</Button>
+      <DealForm open={adding || !!editing} deal={editing} initialContact={contact}
+        pipelineId={pipeline.id} stages={pipeline.stages} onSaved={onSaved}
+        onOpenChange={(open) => { if (!open) { setAdding(false); clearEdit(); } }} />
+    </div>
   );
 }

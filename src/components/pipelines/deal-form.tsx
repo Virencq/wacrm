@@ -43,6 +43,7 @@ import { useTranslations } from "next-intl";
 interface DealFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialContact?: Contact;
   deal?: Deal | null;
   pipelineId: string;
   stages: PipelineStage[];
@@ -54,6 +55,7 @@ export function DealForm({
   open,
   onOpenChange,
   deal,
+  initialContact,
   pipelineId,
   stages,
   defaultStageId,
@@ -70,6 +72,7 @@ export function DealForm({
   const [stageId, setStageId] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
   const [expectedCloseDate, setExpectedCloseDate] = useState("");
+  const [rating, setRating] = useState<Deal["lead_temperature"]>(null);
   const [followUp, setFollowUp] = useState("");
   const [notes, setNotes] = useState("");
 
@@ -94,11 +97,12 @@ export function DealForm({
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!open) return;
+    setRating(deal?.lead_temperature ?? null);
     setConfirmDelete(false);
     setLossReason(deal?.loss_reason ?? "");
     setCompetitor(deal?.competitor ?? "");
     setContactSearch("");
-    setPickedContact(deal?.contact ?? null);
+    setPickedContact(deal?.contact ?? initialContact ?? null);
     if (deal) {
       setTitle(deal.title);
       setValue(String(deal.value ?? ""));
@@ -116,14 +120,14 @@ export function DealForm({
       setTitle("");
       setValue("");
       setCurrency(defaultCurrency);
-      setContactId("");
+      setContactId(initialContact?.id ?? "");
       setStageId(defaultStageId || stages[0]?.id || "");
       setAssignedTo("");
       setExpectedCloseDate("");
       setFollowUp("");
       setNotes("");
     }
-  }, [open, deal, defaultStageId, stages, defaultCurrency]);
+  }, [open, deal, initialContact, defaultStageId, stages, defaultCurrency]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Load supporting data once the sheet is open
@@ -200,6 +204,7 @@ export function DealForm({
 
     const payload = {
       ...(deal?.status === "lost" ? {loss_reason: lossReason || null, competitor: competitor.trim() || null} : {}),
+      ...(rating !== (deal?.lead_temperature ?? null) ? { lead_temperature: rating } : {}),
       title: title.trim(),
       value: parseFloat(value) || 0,
       currency,
@@ -426,6 +431,18 @@ export function DealForm({
             </div>
 
             <div className="grid gap-2">
+              {(!deal || deal.status === "open") && (
+                <>
+                  <Label htmlFor="sales-rating">{t("rating")}</Label>
+                  <select id="sales-rating" className="h-9 rounded-lg border border-border bg-muted px-2 text-sm"
+                    value={rating ?? ""} onChange={(event) => setRating((event.target.value || null) as Deal["lead_temperature"])}>
+                    <option value="">{t("unrated")}</option>
+                    {(["hot", "warm", "cold"] as const).map((level) => (
+                      <option key={level} value={level}>{t(level)}</option>
+                    ))}
+                  </select>
+                </>
+              )}
               <Label htmlFor="sales-due">Follow-up · local time</Label>
               <Input id="sales-due" type="datetime-local" value={followUp} onChange={e=>setFollowUp(e.target.value)} />
               {signedInRunLink(deal?.agentsos_link) && (

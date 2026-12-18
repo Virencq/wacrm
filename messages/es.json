@@ -17,7 +17,7 @@
     "linkInvalid": "No se pudo iniciar sesión con ese enlace. Si estabas confirmando tu correo, es posible que ya esté verificado; inicia sesión abajo. Para restablecer la contraseña, pide un enlace nuevo y ábrelo en el mismo navegador desde el que lo solicitaste."
   },
   "Sidebar": {
-    "title": "Plantilla de CRM para WhatsApp",
+    "title": "WACRM",
     "primaryNav": "Principal",
     "dashboard": "Panel",
     "inbox": "Bandeja de entrada",
@@ -796,6 +796,15 @@
       "lost": "Perdido"
     },
     "form": {
+      "rating": "Interés",
+      "hot": "Alto",
+      "warm": "Medio",
+      "cold": "Bajo",
+      "unrated": "Sin evaluar",
+      "choosePipeline": "Selecciona un embudo",
+      "setupPipeline": "Abre Embudos para configurar etapas",
+      "pipelineError": "No se pudieron cargar los embudos",
+      "dealsError": "No se pudieron cargar los negocios",
       "editDeal": "Editar negocio",
       "newDeal": "Nuevo negocio",
       "title": "Título",
@@ -1628,6 +1637,11 @@
       "loading": "Cargando…"
     },
     "members": {
+      "company": "Nombre de la empresa",
+      "saveCompany": "Guardar",
+      "companyHelp": "Aparece en la barra lateral y las invitaciones. Los nombres personales no cambian.",
+      "companySaved": "Nombre de empresa guardado",
+      "companyError": "No se pudo guardar el nombre",
       "title": "Miembros del equipo",
       "description": "Personas con acceso a esta cuenta. Los roles controlan lo que cada compañero puede hacer.",
       "inviteMember": "Invitar miembro",
@@ -2269,7 +2283,7 @@
     "titleJoin": "Crear cuenta y unirse",
     "title": "Crear cuenta",
     "descJoin": "Verifica tu correo y luego acepta la invitación para unirte a tu equipo.",
-    "desc": "Empieza a usar la Plantilla de CRM para WhatsApp",
+    "desc": "Empieza a usar WACRM",
     "fullNameLabel": "Nombre completo",
     "fullNamePlaceholder": "Juan Pérez",
     "emailLabel": "Correo electrónico",
@@ -2461,7 +2475,7 @@
     "lastMessage": " Último mensaje del cliente: “{message}”"
   },
   "Metadata": {
-    "description": "Plantilla de CRM para WhatsApp que puedes alojar tú mismo."
+    "description": "Gestiona conversaciones, ventas y seguimientos en WACRM."
   },
   "Currency": {
     "USD": "Dólar estadounidense",

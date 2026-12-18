@@ -46,6 +46,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
@@ -124,10 +125,51 @@ function fmtExpiresIn(iso: string, t: (key: string, values?: Record<string, stri
   return t('expiresInHours', { hours });
 }
 
+function CompanyName({ name }: { name: string }) {
+  const t = useTranslations('Settings.members');
+  const { refreshProfile } = useAuth();
+  const [draft, setDraft] = useState(name);
+  const [saving, setSaving] = useState(false);
+  const trimmed = draft.trim();
+
+  async function save() {
+    if (!trimmed || trimmed === name || saving) return;
+    setSaving(true);
+    try {
+      const response = await fetch('/api/account', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      if (!response.ok) throw new Error();
+      await refreshProfile();
+      toast.success(t('companySaved'));
+    } catch {
+      toast.error(t('companyError'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="max-w-xl space-y-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <label htmlFor="company-name" className="text-sm font-medium">{t('company')}</label>
+      <div className="flex items-center gap-2">
+        <Input id="company-name" value={draft} required maxLength={80} disabled={saving}
+          onChange={(event) => setDraft(event.target.value)} aria-describedby="company-help" />
+        <Button type="submit" variant="outline" disabled={saving || !trimmed || trimmed === name}>
+          {t('saveCompany')}
+        </Button>
+      </div>
+      <p id="company-help" className="text-xs text-muted-foreground">{t('companyHelp')}</p>
+    </form>
+  );
+}
+
 export function MembersTab() {
   const t = useTranslations('Settings.members');
   const tRoles = useTranslations('Settings.roles');
-  const { user, canManageMembers } = useAuth();
+  const { user, account, canManageMembers } = useAuth();
   const { getPresence, getRow, now } = usePresence();
 
   const [members, setMembers] = useState<Member[]>([]);
@@ -294,6 +336,10 @@ export function MembersTab() {
           </RequireRole>
         }
       />
+
+      {canManageMembers && account && (
+        <CompanyName key={account.id + ':' + account.name} name={account.name} />
+      )}
 
       {/* Live presence summary across the roster. Updates without a
           full refresh as heartbeats and the local re-derive tick land. */}

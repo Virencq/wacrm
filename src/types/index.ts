@@ -406,6 +406,7 @@ export interface Deal {
   currency?: string;
   notes?: string;
   expected_close_date?: string;
+  lead_temperature?: "hot" | "warm" | "cold" | null;
   follow_up_at?: string | null;
   agentsos_link?: string | null;
   loss_reason?: string | null;

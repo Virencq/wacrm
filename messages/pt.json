@@ -17,7 +17,7 @@
     "linkInvalid": "Não foi possível entrar com esse link. Se estava confirmando seu e-mail, ele já pode estar verificado — basta entrar abaixo. Para redefinir a senha, peça um novo link e abra-o no mesmo navegador em que o solicitou."
   },
   "Sidebar": {
-    "title": "Modelo de CRM para WhatsApp",
+    "title": "WACRM",
     "primaryNav": "Principal",
     "dashboard": "Painel",
     "inbox": "Caixa de entrada",
@@ -796,6 +796,15 @@
       "lost": "Perdido"
     },
     "form": {
+      "rating": "Interesse",
+      "hot": "Quente",
+      "warm": "Morno",
+      "cold": "Frio",
+      "unrated": "Sem avaliação",
+      "choosePipeline": "Escolha um funil",
+      "setupPipeline": "Abra Funis para configurar etapas",
+      "pipelineError": "Não foi possível carregar os funis",
+      "dealsError": "Não foi possível carregar os negócios",
       "editDeal": "Editar negócio",
       "newDeal": "Novo negócio",
       "title": "Título",
@@ -1628,6 +1637,11 @@
       "loading": "Carregando…"
     },
     "members": {
+      "company": "Nome da empresa",
+      "saveCompany": "Salvar",
+      "companyHelp": "Exibido na barra lateral e nos convites. Os nomes pessoais não mudam.",
+      "companySaved": "Nome salvo",
+      "companyError": "Não foi possível salvar o nome",
       "title": "Membros da equipe",
       "description": "Pessoas com acesso a esta conta. As funções controlam o que cada colega pode fazer.",
       "inviteMember": "Convidar membro",
@@ -2269,7 +2283,7 @@
     "titleJoin": "Criar conta e entrar na equipe",
     "title": "Criar conta",
     "descJoin": "Confirme seu e-mail e depois aceite o convite para entrar na sua equipe.",
-    "desc": "Comece a usar o Modelo de CRM para WhatsApp",
+    "desc": "Comece a usar o WACRM",
     "fullNameLabel": "Nome completo",
     "fullNamePlaceholder": "João Silva",
     "emailLabel": "E-mail",
@@ -2461,7 +2475,7 @@
     "lastMessage": " Última mensagem do cliente: “{message}”"
   },
   "Metadata": {
-    "description": "Modelo de CRM para WhatsApp que você pode hospedar por conta própria."
+    "description": "Gerencie conversas, vendas e acompanhamentos no WACRM."
   },
   "Currency": {
     "USD": "Dólar americano",
