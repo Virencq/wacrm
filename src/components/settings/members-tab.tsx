@@ -129,11 +129,12 @@ function CompanyName({ name }: { name: string }) {
   const t = useTranslations('Settings.members');
   const { refreshProfile } = useAuth();
   const [draft, setDraft] = useState(name);
+  const [current, setCurrent] = useState(name);
   const [saving, setSaving] = useState(false);
   const trimmed = draft.trim();
 
   async function save() {
-    if (!trimmed || trimmed === name || saving) return;
+    if (!trimmed || trimmed === current || saving) return;
     setSaving(true);
     try {
       const response = await fetch('/api/account', {
@@ -142,6 +143,9 @@ function CompanyName({ name }: { name: string }) {
         body: JSON.stringify({ name: trimmed }),
       });
       if (!response.ok) throw new Error();
+      const result = await response.json();
+      setCurrent(result.account.name);
+      setDraft(result.account.name);
       await refreshProfile();
       toast.success(t('companySaved'));
     } catch {
@@ -152,12 +156,12 @@ function CompanyName({ name }: { name: string }) {
   }
 
   return (
-    <form className="max-w-xl space-y-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form className="space-y-2 rounded-xl border border-border bg-card p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <label htmlFor="company-name" className="text-sm font-medium">{t('company')}</label>
-      <div className="flex items-center gap-2">
+      <div className="flex max-w-xl items-center gap-2">
         <Input id="company-name" value={draft} required maxLength={80} disabled={saving}
           onChange={(event) => setDraft(event.target.value)} aria-describedby="company-help" />
-        <Button type="submit" variant="outline" disabled={saving || !trimmed || trimmed === name}>
+        <Button type="submit" variant="outline" disabled={saving || !trimmed || trimmed === current}>
           {t('saveCompany')}
         </Button>
       </div>
@@ -169,7 +173,7 @@ function CompanyName({ name }: { name: string }) {
 export function MembersTab() {
   const t = useTranslations('Settings.members');
   const tRoles = useTranslations('Settings.roles');
-  const { user, account, canManageMembers } = useAuth();
+  const { user, account, accountId, canManageMembers } = useAuth();
   const { getPresence, getRow, now } = usePresence();
 
   const [members, setMembers] = useState<Member[]>([]);
@@ -337,8 +341,8 @@ export function MembersTab() {
         }
       />
 
-      {canManageMembers && account && (
-        <CompanyName key={account.id + ':' + account.name} name={account.name} />
+      {canManageMembers && (
+        <CompanyName key={accountId + ':' + (account?.name ?? '')} name={account?.name ?? ''} />
       )}
 
       {/* Live presence summary across the roster. Updates without a
