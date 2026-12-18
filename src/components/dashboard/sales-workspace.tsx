@@ -144,6 +144,7 @@ export function SalesWorkspace({
   const supabase = createClient();
   const [filter, setFilter] = useState<Filter>('all');
   const [offset, setOffset] = useState(0);
+  const [teamUnavailable, setTeamUnavailable] = useState(false);
   const [personal, setPersonal] = useState<PersonalQueue | null>(null);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState(false);
@@ -171,12 +172,26 @@ export function SalesWorkspace({
       const { data: value, error: err } = manager
         ? await supabase.rpc('sales_workspace', { ...args, p_days: days })
         : await supabase.rpc('my_sales_queue', args);
+      if (manager && value && !err) {
+        const agents = await supabase
+          .from('profiles')
+          .select('id')
+          .eq('account_id', accountId)
+          .eq('account_role', 'agent');
+        if (!active) return;
+        const ids = new Set(agents.data?.map((row) => row.id));
+        const overview = value as Overview;
+        setTeamUnavailable(!!agents.error);
+        setData({
+          ...overview,
+          team: overview.team.filter((row) => ids.has(row.id)),
+        });
+      }
       if (!active) return;
       setBusy(false);
       setError(!!err || !value);
-      if (!err && value) {
-        if (manager) setData(value as Overview);
-        else if (offset > 0 && !value.queue.length) setOffset(0);
+      if (!manager && !err && value) {
+        if (offset > 0 && !value.queue.length) setOffset(0);
         else setPersonal(value as PersonalQueue);
       }
     }
@@ -551,15 +566,23 @@ export function SalesWorkspace({
 
               <div className="grid gap-4 xl:grid-cols-2">
                 <div>
-                  <h3 className="mb-2 font-semibold">
-                    {manager ? 'Employee accountability' : 'My activity totals'}
-                  </h3>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold">Sales Team Performance</h3>
+                    {manager && (
+                      <Link
+                        className="text-sm underline underline-offset-4"
+                        href="/settings?tab=members"
+                      >
+                        Manage team
+                      </Link>
+                    )}
+                  </div>
                   <div className="border-border overflow-x-auto rounded-lg border">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-muted/50 text-muted-foreground">
                         <tr>
                           {[
-                            'Employee',
+                            'Sales agent',
                             'Open',
                             'Due',
                             'No date',
@@ -573,6 +596,18 @@ export function SalesWorkspace({
                         </tr>
                       </thead>
                       <tbody>
+                        {!data.team.length && (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              className="text-muted-foreground p-3"
+                            >
+                              {teamUnavailable
+                                ? 'Could not load sales agents. Refresh to retry.'
+                                : 'No sales agents yet. Invite an agent in Manage team.'}
+                            </td>
+                          </tr>
+                        )}
                         {data.team.map((m) => (
                           <tr className="border-border border-t" key={m.id}>
                             <td className="p-2 font-medium">{m.name}</td>
@@ -594,8 +629,8 @@ export function SalesWorkspace({
                     </table>
                   </div>
                   <p className="text-muted-foreground mt-2 text-xs">
-                    Completed = recorded follow-up outcomes by that employee.
-                    Won = deals currently assigned to them, not ERP revenue.
+                    Completed counts follow-ups recorded by each agent. Won
+                    counts deals currently assigned to them.
                   </p>
                 </div>
                 <div>
