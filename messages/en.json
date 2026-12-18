@@ -2115,8 +2115,11 @@
     },
     "apiKeys": {
       "title": "API keys",
-      "description": "Keys authenticate the public REST API (<apiCode>/api/v1</apiCode>) so you can build your own automations. Send them as <headerCode>Authorization: Bearer &lt;key&gt;</headerCode>.",
+      "description": "Keys authenticate the public REST API (<apiCode>/api/v1</apiCode>) so you can build your own automations. Send them as <headerCode>Authorization: Bearer YOUR_API_KEY</headerCode>.",
       "newApiKey": "New API key",
+      "showRevoked": "Show revoked keys ({count})",
+      "showExpired": "Show expired keys ({count})",
+      "noActiveKeys": "No active API keys.",
       "noApiKeys": "No API keys yet.",
       "createOneHint": "Click <bold>New API key</bold> to create one.",
       "askAdminHint": "Ask an admin to create one.",
