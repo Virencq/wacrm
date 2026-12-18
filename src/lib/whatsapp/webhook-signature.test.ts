@@ -150,3 +150,7 @@ describe("verifyTokenMatches", () => {
     expect(verifyTokenMatches("abc", "abc\0")).toBe(false);
   });
 });
+
+it("ignores template secrets while retaining configured Meta apps", () => {
+  expect(parseAppSecrets("your-app-secret, placeholder,example, CHANGE_ME,replace-me, real")).toEqual(["real"]);
+});
