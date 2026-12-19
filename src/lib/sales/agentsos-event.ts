@@ -25,6 +25,11 @@ export function validateSalesEvent(input: unknown, accountId: string) {
     !b.summary.trim() ||
     b.summary.length > 3000 ||
     !date(b.started_at) ||
+    (b.lead_temperature != null &&
+      (typeof b.lead_temperature !== 'string' ||
+        !['hot', 'warm', 'cold'].includes(b.lead_temperature))) ||
+    ((b.deal_title != null || b.lead_temperature != null) &&
+      !['new', 'qualified'].includes(b.stage)) ||
     (b.follow_up != null && !date(b.follow_up)) ||
     typeof status !== 'string' ||
     !STATUSES.includes(status) ||
@@ -37,7 +42,7 @@ export function validateSalesEvent(input: unknown, accountId: string) {
         !Number.isInteger(b.duration_seconds) ||
         b.duration_seconds < 0 ||
         b.duration_seconds > 86400)) ||
-    ['product', 'name', 'email', 'company'].some(
+    ['product', 'name', 'email', 'company', 'deal_title'].some(
       (k) => b[k] != null && (typeof b[k] !== 'string' || b[k].length > 200)
     )
   )
@@ -71,6 +76,8 @@ export function validateSalesEvent(input: unknown, accountId: string) {
     ended_at: date(b.ended_at) ? new Date(b.ended_at).toISOString() : null,
     duration_seconds: b.duration_seconds ?? 0,
     product: b.product,
+    deal_title: typeof b.deal_title === 'string' ? b.deal_title.trim() || null : null,
+    lead_temperature: b.lead_temperature ?? null,
     name: b.name,
     email: b.email,
     company: b.company,
@@ -79,3 +86,4 @@ export function validateSalesEvent(input: unknown, accountId: string) {
     expected_follow_up_at: b.expected_follow_up_at ?? null,
   };
 }
+
