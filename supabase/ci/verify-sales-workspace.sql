@@ -11,10 +11,16 @@ declare
   tel text:='+15550109999'; suppressed text:='+15550108888';
 begin
   begin
+    -- Exercise the real registration trigger with one-time activation receipts.
+    insert into public.agentos_activations(email,company,token_hash,expires_at)
+      select u::text||'@sales-test.invalid','Test workspace',
+        encode(sha256(convert_to(replace(u::text,'-','')||repeat('a',11),'UTF8')),'hex'),
+        now()+interval '10 minutes'
+      from unnest(array[owner_user,agent_user,other_user]) as u;
     insert into auth.users(id,email,raw_user_meta_data) values
-      (owner_user,owner_user||'@sales-test.invalid','{"full_name":"Test owner"}'::jsonb),
-      (agent_user,agent_user||'@sales-test.invalid','{"full_name":"Test agent"}'::jsonb),
-      (other_user,other_user||'@sales-test.invalid','{"full_name":"Other owner"}'::jsonb);
+      (owner_user,owner_user||'@sales-test.invalid',jsonb_build_object('full_name','Test owner','wacrm_token',replace(owner_user::text,'-','')||repeat('a',11))),
+      (agent_user,agent_user||'@sales-test.invalid',jsonb_build_object('full_name','Test agent','wacrm_token',replace(agent_user::text,'-','')||repeat('a',11))),
+      (other_user,other_user||'@sales-test.invalid',jsonb_build_object('full_name','Other owner','wacrm_token',replace(other_user::text,'-','')||repeat('a',11)));
     select account_id into strict tenant from public.profiles where user_id=owner_user;
     select account_id into strict other_tenant from public.profiles where user_id=other_user;
     update public.profiles set account_id=tenant,account_role='agent'
