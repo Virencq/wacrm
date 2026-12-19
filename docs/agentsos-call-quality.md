@@ -1,6 +1,6 @@
 # AgentOS call-quality upgrade
 
-Apply migration 075 after the existing migration chain (through 074), on a
+Apply migration 076 after the existing migration chain (through 075), on a
 backed-up staging database first. The established calls/sales API and event
 identity remain unchanged. Older AgentOS clients continue to work. New AgentOS
 clients send optional deal_title and lead_temperature. Existing manual titles
