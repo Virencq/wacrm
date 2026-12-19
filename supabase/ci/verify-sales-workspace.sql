@@ -1,4 +1,4 @@
--- Transactional smoke test for migrations 061–068 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–071 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
@@ -105,6 +105,25 @@ begin
     if snapshot->'queue'->0->>'id' is distinct from deal::text or snapshot->>'unrated' is distinct from '0' then
       raise exception 'Temperature filter mismatch';
     end if;
+    if not exists(select from public.contacts where id=contact) then raise exception 'Assigned customer missing'; end if;
+    update public.contacts set phone='+15550001000' where id=contact;
+    if found then raise exception 'Agent changed contact number'; end if;
+    begin
+      update public.deals set status='lost' where id=deal;
+      raise exception 'Agent skipped owner review';
+    exception when insufficient_privilege then null; end;
+    perform public.request_loss(deal,'Price',null);
+    if exists(select from public.loss_reviews) or exists(select from public.protection_events) then
+      raise exception 'Agent saw owner-only protection data';
+    end if;
+    reset role;
+    perform set_config('request.jwt.claim.sub',owner_user::text,true);
+    set local role authenticated;
+    perform public.resolve_loss((select id from public.loss_reviews where deal_id=deal),false);
+    if not exists(select from public.deals where id=deal and status='open') then raise exception 'Dismissal closed deal'; end if;
+    reset role;
+    perform set_config('request.jwt.claim.sub',agent_user::text,true);
+    set local role authenticated;
     delete from public.contacts where id=contact;
     if found then raise exception 'Agent deleted customer'; end if;
     delete from public.deals where id=deal;
@@ -116,7 +135,8 @@ begin
     reset role;
     update public.deals set assigned_to=(select id from public.profiles where user_id=owner_user) where id=deal;
     set local role authenticated;
-    if exists(select 1 from public.deals where id=deal)
+    if exists(select 1 from public.contacts where id=contact)
+       or exists(select 1 from public.deals where id=deal)
        or exists(select 1 from public.call_logs where contact_id=contact) then
       raise exception 'Reassignment leaked deal or call history';
     end if;

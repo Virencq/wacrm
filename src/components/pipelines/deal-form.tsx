@@ -264,6 +264,20 @@ export function DealForm({
       toast.error("Select a loss reason before marking this deal lost.");
       return;
     }
+    if (status === "lost" && !canEditSettings) {
+      setStatusAction(status);
+      const { error } = await supabase.rpc("request_loss", {
+        p_deal: deal.id, p_reason: lossReason, p_competitor: competitor.trim() || null,
+      });
+      setStatusAction(null);
+      if (error) {
+        toast.error(error.code === "23505" ? "Already awaiting owner review." : "Could not request review.");
+        return;
+      }
+      toast.success("Sent to the owner. The lead stays open until approved.");
+      onOpenChange(false);
+      return;
+    }
     setStatusAction(status);
     const { error } = await supabase
       .from("deals")
@@ -492,7 +506,7 @@ export function DealForm({
                   <Button
                     type="button"
                     onClick={() => handleStatusChange("lost")}
-                    disabled={!!statusAction || deal.status === "lost"}
+                    disabled={!!statusAction || deal.status === "lost" || (!canEditSettings && deal.status !== "open")}
                     className="flex-1 bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
                   >
                     {statusAction === "lost" ? (
@@ -500,7 +514,7 @@ export function DealForm({
                     ) : (
                       <>
                         <X className="mr-1 h-4 w-4" />
-                        {t("markAsLost")}
+                        {canEditSettings ? t("markAsLost") : "Request loss review"}
                       </>
                     )}
                   </Button>

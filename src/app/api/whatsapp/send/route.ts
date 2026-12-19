@@ -1,3 +1,4 @@
+import { outboundRisk } from '@/lib/sales/outbound-risk'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
     // still delivered a real WhatsApp message to the customer and merely
     // failed to record it (surfacing as "sent to Meta but failed to save
     // to DB"). RLS can't un-send that, so the role check belongs here.
-    const { supabase, accountId, userId } = await requireRole('agent')
+    const { supabase, accountId, userId, role } = await requireRole('agent')
 
     // Per-user rate limit. Bucket key is scoped to this route so
     // `/broadcast` has an independent budget.
@@ -150,6 +151,19 @@ export async function POST(request: Request) {
         { error: t('common.conversationNotFound') },
         { status: 404 }
       )
+    }
+
+    if (role === 'agent') {
+      const risk = outboundRisk([content_text, filename, template_params, template_message_params, interactive_payload, media_url])
+      if (risk) {
+        const { error } = await supabase.rpc('report_outbound_risk', {
+          p_chat: conversationId, p_kind: risk,
+        })
+        if (error) return NextResponse.json({ error: 'Could not record the review. Try again.' }, { status: 503 })
+        if (risk === 'Payment details blocked') {
+          return NextResponse.json({ error: 'Ask the owner to send approved payment instructions.' }, { status: 403 })
+        }
+      }
     }
 
     // Delegate to the shared send core (validates, sends to Meta with

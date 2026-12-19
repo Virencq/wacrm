@@ -38,7 +38,7 @@ npm ci
 
 Edit `.env.local` and configure the Supabase URL, public key, service-role key, encryption key and Meta App Secret. Do not commit this file or expose server-side secrets to browser code.
 
-Apply the Supabase migrations (including 061 through 068 for AgentsOS and the sales command centre) **before** starting the updated application:
+Apply the Supabase migrations (including 061 through 071 for AgentsOS and the sales command centre) **before** starting the updated application:
 
 ```powershell
 npx supabase login
@@ -53,6 +53,16 @@ npm run dev
 ```
 
 Open http://localhost:3000.
+
+## Company Protection
+
+Apply [071](supabase/migrations/071_company_protection.sql) after 070 before starting the updated app. Run [the rollback checks](supabase/ci/verify-sales-workspace.sql) on a disposable migrated Supabase database. Verify with two agents and an owner. Reassign both the last open deal and any assigned chat, then check the previous agent loses access to customer details. Past deals and linked call history can remain visible to their assigned employee. Owners and existing admins retain management permissions. Review old admin memberships before rollout.
+
+- **Dashboard → Company Protection** shows the oldest 25 pending loss requests and latest 30 events. Agents request a loss with a reason. Approving closes the open deal if the assignment still matches. Dismissing leaves it unchanged. The dashboard refreshes every minute. Events include account changes, transfers, deal outcomes, customer phone changes and WhatsApp flags. They do not cover all reads or exports.
+- **Overdue returns** default to off. With pg_cron enabled, the owner can choose 24, 48, 72 or 168 hours after a missed follow-up. Every 15 minutes up to 200 open agent deals return to their owner across workspaces. This includes existing overdue deals. Requests awaiting review from the assigned agent are skipped. The agent's open or pending chat moves when they have no other open deal for that customer. Turning this off stops future returns for this workspace.
+- Agents can see customers through open deals or open/pending chats assigned to them. Managers handle contact creation, Excel import, identity edits and broadcasts. Thread history follows chat assignment. An unassigned thread can be used by an agent with an open deal. Closing a chat-only assignment removes customer detail access. Use owner-controlled ERPNext quotes for payment details.
+- The dashboard send route blocks recognizable payment strings and flags likely Indian mobile numbers for owner review. These indicators can be mistaken. They do not inspect attachment contents, QR images, other apps or integration traffic. Assigned information can still be copied. Do not use a flag alone to infer misconduct.
+- **Settings → Team members → Transfer work** moves active deals and chats. Select removal to end workspace membership. Verify counts and any remaining unassigned work. Revoke external access separately (Plivo, email, AgentOS, ERPNext and company devices), rotate any shared credentials and review existing sessions. Preserve the employee's auth record to keep historical references.
 
 ## Sales handoff
 
@@ -105,7 +115,7 @@ npm run build
 
 ## Security
 
-Apply migration 064 before onboarding employees. In the browser, agents can work on their own deals and see calls linked to those deals. Owners and admins manage assignments, unassigned work, unlinked call records and deletion of contacts and deals. Viewers no longer have direct deal access. Shared contacts, notes, inbox data and aggregate reports require separate review. Keep service-role credentials and integration API keys off employee machines. Test permissions with real accounts after migration.
+Apply migration 064 before onboarding employees. In the browser, agents can work on their own deals and see calls linked to those deals. Owners and admins manage assignments, unassigned work, unlinked call records and deletion of contacts and deals. Viewers no longer have direct deal access. Apply 071 for assigned contact, note and inbox access and the owner review queue. Keep service-role credentials and integration API keys off employee machines. Test permissions with real accounts after migration.
 
 Remote monitoring limits password submissions to five per verified Access email per 15 minutes per process. Successful login clears the counter. Enforce MFA at the identity provider and configure rate limits in Supabase Auth for the main CRM.
 

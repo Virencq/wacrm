@@ -74,7 +74,7 @@ export default function ContactsPage() {
   const locale = useLocale();
   const tGate = useTranslations('GatedButton');
   const supabase = createClient();
-  const canEdit = useCan('send-messages');
+  const canEdit = useCan('edit-settings');
   const canEditSettings = useCan('edit-settings');
 
   const [contacts, setContacts] = useState<ContactWithTags[]>([]);

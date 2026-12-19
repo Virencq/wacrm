@@ -30,6 +30,7 @@ import { OverviewHeader } from '@/components/dashboard/overview-header'
 import { PipelineCard } from '@/components/dashboard/pipeline-card'
 import { ReplyQueueCard } from '@/components/dashboard/reply-queue-card'
 import { SetupChecklist } from '@/components/dashboard/setup-checklist'
+import { CompanyProtection } from '@/components/dashboard/company-protection'
 import { SalesWorkspace } from '@/components/dashboard/sales-workspace'
 import { TeamCard } from '@/components/dashboard/team-card'
 
@@ -172,6 +173,7 @@ function OverviewDashboard() {
           )}
         </nav>
       )}
+      {accountId && profile?.account_role === 'owner' && <CompanyProtection key={accountId} accountId={accountId} />}
       {accountId && canSendMessages && <SalesWorkspace key={accountId} accountId={accountId} manager={canEditSettings} days={range} />}
 
       {failure || (data && needsSetup(data.setup) ? (
