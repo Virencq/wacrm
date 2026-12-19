@@ -8,6 +8,7 @@ declare
   due timestamptz:=now()+interval '1 day';
   rescheduled timestamptz:=now()+interval '2 days';
   event jsonb; first_result jsonb; result jsonb; snapshot jsonb;
+  failure_context text;
   tel text:='+15550109999'; suppressed text:='+15550108888';
 begin
   begin
@@ -203,5 +204,8 @@ begin
     raise exception 'Roll back test fixtures' using errcode='ZX001';
   exception when sqlstate 'ZX001' then
     raise notice 'sales workspace functional checks passed';
+  when others then
+    get stacked diagnostics failure_context = PG_EXCEPTION_CONTEXT;
+    raise exception 'Sales verification failed [%]: % | %', SQLSTATE, SQLERRM, failure_context;
   end;
 end $$;
