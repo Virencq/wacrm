@@ -475,14 +475,11 @@ export function SalesWorkspace({
                                   </p>
                                 )}
                                 {callLink && (
-                                  <a
-                                    href={callLink}
-                                    className="text-primary text-xs underline"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                  >
-                                    AgentsOS call
-                                  </a>
+                                  <div className="flex flex-wrap gap-2">
+                                    <a href={`/api/agentos/media?deal=${encodeURIComponent(item.id)}&artifact=recording`} className="text-primary text-xs underline" target="_blank" rel="noopener noreferrer">Recording</a>
+                                    <a href={`/api/agentos/media?deal=${encodeURIComponent(item.id)}&artifact=transcript`} className="text-primary text-xs underline" target="_blank" rel="noopener noreferrer">Transcript</a>
+                                    {manager && <a href={callLink} className="text-primary text-xs underline" target="_blank" rel="noopener noreferrer">AgentOS</a>}
+                                  </div>
                                 )}
                               </td>
                               <td className="p-3">
@@ -728,3 +725,5 @@ export function SalesWorkspace({
     </section>
   );
 }
+
+
