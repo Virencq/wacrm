@@ -18,6 +18,11 @@ export const API_SCOPES = [
 
 export type ApiScope = (typeof API_SCOPES)[number];
 
+// Sales event write and customer context read. No messaging or webhook access.
+export const AGENTOS_SALES_SCOPES = [
+  'contacts:read', 'contacts:write', 'calls:read', 'calls:write', 'deals:read', 'deals:write',
+] as const satisfies readonly ApiScope[];
+
 export const SCOPE_DESCRIPTIONS: Record<ApiScope, string> = {
   'messages:send': 'Send WhatsApp messages',
   'messages:read': 'Read messages and their delivery status',

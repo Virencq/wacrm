@@ -1,4 +1,4 @@
--- Transactional smoke test for migrations 061–067 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–068 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
@@ -44,6 +44,28 @@ begin
     end if;
     perform set_config('request.jwt.claim.sub',owner_user::text,true);
     set local role authenticated;
+    -- Keep the original assignment for the remaining checks.
+    begin
+      if public.sales_handoff(tenant,agent_user) is distinct from '{"deals":1,"chats":0}'::jsonb then
+        raise exception 'Incorrect handoff preview';
+      end if;
+      begin
+        perform public.sales_handoff(tenant,agent_user,other_user,false,1,0);
+        raise exception 'Foreign recipient accepted';
+      exception when insufficient_privilege then null; end;
+      begin
+        perform public.sales_handoff(tenant,agent_user,owner_user,false,2,0);
+        raise exception 'Stale counts accepted' using errcode='ZX003';
+      exception when sqlstate 'P0001' then
+        if sqlerrm <> 'Refresh handoff preview' then raise; end if;
+      end;
+      perform public.sales_handoff(tenant,agent_user,owner_user,false,1,0);
+      if not exists(select from public.deals d join public.profiles p on d.assigned_to=p.id
+          where d.id=deal and p.user_id=owner_user and d.follow_up_at=due) then
+        raise exception 'Handoff lost assignment or follow-up';
+      end if;
+      raise exception 'Undo transfer' using errcode='ZX002';
+    exception when sqlstate 'ZX002' then null; end;
     insert into public.sales_targets(account_id,profile_id,daily_followups,daily_won_inr)
       values(tenant,rep,8,100000);
     snapshot:=public.quotation_summary(7);

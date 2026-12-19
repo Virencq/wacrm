@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   API_SCOPES,
+  AGENTOS_SALES_SCOPES,
   SCOPE_DESCRIPTIONS,
   hasScope,
   isApiScope,
@@ -72,4 +73,11 @@ describe('SCOPE_DESCRIPTIONS', () => {
       expect(SCOPE_DESCRIPTIONS[s]).toBeTruthy();
     }
   });
+});
+
+it('limits AgentOS to call, deal and contact read/write scopes', () => {
+  expect(normalizeScopes(AGENTOS_SALES_SCOPES)).toEqual(AGENTOS_SALES_SCOPES);
+  expect([...AGENTOS_SALES_SCOPES].sort()).toEqual([
+    'calls:read', 'calls:write', 'contacts:read', 'contacts:write', 'deals:read', 'deals:write',
+  ]);
 });

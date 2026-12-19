@@ -65,6 +65,7 @@ import {
 } from '@/components/ui/select';
 import { useTranslations } from 'next-intl';
 import { RequireRole } from '@/components/auth/require-role';
+import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { usePresence } from '@/hooks/use-presence';
 import type { AccountRole } from '@/lib/auth/roles';
@@ -125,6 +126,102 @@ function fmtExpiresIn(iso: string, t: (key: string, values?: Record<string, stri
   return t('expiresInHours', { hours });
 }
 
+function Handoff({ accountId, source, members, close, done }: {
+  accountId: string;
+  source: Member;
+  members: Member[];
+  close: () => void;
+  done: (removed: boolean) => void;
+}) {
+  const t = useTranslations('Settings.members');
+  const [preview, setPreview] = useState<{ deals: number; chats: number } | null>(null);
+  const [error, setError] = useState('');
+  const [recipient, setRecipient] = useState('');
+  const [remove, setRemove] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const choices = members.filter(m => m.user_id !== source.user_id && m.role !== 'viewer');
+  const target = choices.find(m => m.user_id === recipient);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const result = await createClient().rpc('sales_handoff', {
+        p_account: accountId, p_source: source.user_id,
+      });
+      if (!active) return;
+      if (result.error || !result.data) {
+        setError(t(result.error?.code === 'PGRST202' ? 'needMigration' : 'handoffError'));
+      } else setPreview(result.data);
+    }
+    void load().catch(() => { if (active) setError(t('networkError')); });
+    return () => { active = false; };
+  }, [accountId, source.user_id, t]);
+
+  async function submit() {
+    if (!target || busy || !preview || error) return;
+    setBusy(true);
+    try {
+      const result = await createClient().rpc('sales_handoff', {
+        p_account: accountId, p_source: source.user_id, p_recipient: target.user_id,
+        p_remove: remove, p_expected_deals: preview.deals, p_expected_chats: preview.chats,
+      });
+      if (result.error || !result.data) {
+        setError(t(result.error?.code === 'P0001' ? 'handoffChanged' : 'handoffError'));
+        return;
+      }
+      toast.success(t('handoffDone', { name: target.full_name || target.email || t('unnamed') }));
+      done(remove);
+    } catch {
+      setError(t('networkError'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t('handoff')}</DialogTitle>
+          <DialogDescription>{source.full_name || source.email || t('unnamed')}</DialogDescription>
+        </DialogHeader>
+        {error ? <p role="alert">{error}</p> : !preview ? <Loader2 className="size-5 animate-spin" /> : (
+          <>
+            <p className="text-sm">{t('workCounts', { ...preview })}</p>
+            {preview.deals + preview.chats > 0 && (
+              <>
+                <label className="grid gap-2 text-sm">{t('moveTo')}
+                  <select className="w-full rounded-md border bg-background p-2" value={recipient}
+                    disabled={busy} onChange={e => setRecipient(e.target.value)}>
+                    <option value="">—</option>
+                    {choices.map(m => <option key={m.user_id} value={m.user_id}>
+                      {m.full_name || t('unnamed')} {m.email ? '(' + m.email + ')' : ''}
+                    </option>)}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" disabled={busy} checked={remove} onChange={e => setRemove(e.target.checked)} />
+                  {t('alsoRemove')}
+                </label>
+                {remove && <p className="text-sm text-destructive">{t.rich('removeDialogDesc', {
+                  name: source.full_name || t('unnamed'), bold: chunks => <strong>{chunks}</strong>,
+                })}</p>}
+              </>
+            )}
+          </>
+        )}
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={close}>{t('cancel')}</Button>
+          <Button variant={remove ? 'destructive' : 'default'} onClick={submit}
+            disabled={busy || !target || !!error || !preview || preview.deals + preview.chats === 0}>
+            {t(remove ? 'moveRemove' : 'handoff')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function CompanyName({ name }: { name: string }) {
   const t = useTranslations('Settings.members');
   const { refreshProfile } = useAuth();
@@ -181,6 +278,7 @@ export function MembersTab() {
   const [loading, setLoading] = useState(true);
 
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [handoff, setHandoff] = useState<Member | null>(null);
   const [removingMember, setRemovingMember] = useState<Member | null>(null);
   const [pendingMemberAction, setPendingMemberAction] = useState<string | null>(
     null,
@@ -459,7 +557,12 @@ export function MembersTab() {
                       below the identity block; on desktop it sits
                       inline. Items align to the start on mobile so the
                       role dropdown lines up under the avatar. */}
-                  <div className="flex items-center gap-2 sm:gap-3">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                    {canManageMembers && !isOwnerRow && !isSelf && member.role !== 'viewer' && (
+                      <Button variant="outline" size="sm" disabled={isBusy} onClick={() => setHandoff(member)}>
+                        {t('handoff')}
+                      </Button>
+                    )}
                     {/* Role display / editor. Inline Select is admin+
                         only AND not allowed on the owner row (owner
                         changes go through transfer, which lands later). */}
@@ -610,6 +713,14 @@ export function MembersTab() {
         </div>
       </RequireRole>
 
+      {handoff && accountId && canManageMembers && (
+        <Handoff accountId={accountId} source={handoff} members={members}
+          close={() => setHandoff(null)}
+          done={removed => {
+            if (removed) setMembers(prev => prev.filter(m => m.user_id !== handoff.user_id));
+            setHandoff(null);
+          }} />
+      )}
       <InviteMemberDialog
         open={inviteOpen}
         onOpenChange={setInviteOpen}
@@ -635,6 +746,15 @@ export function MembersTab() {
               })}
             </DialogDescription>
           </DialogHeader>
+          {removingMember && removingMember.role !== 'viewer' && (
+            <div className="space-y-2 text-sm">
+              <p>{t('unassignedWarning')}</p>
+              <Button variant="outline" disabled={!!pendingMemberAction} onClick={() => {
+                setHandoff(removingMember);
+                setRemovingMember(null);
+              }}>{t('handoff')}</Button>
+            </div>
+          )}
           <DialogFooter className="bg-popover border-border">
             <Button
               variant="outline"

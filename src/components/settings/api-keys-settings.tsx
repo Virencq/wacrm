@@ -37,6 +37,7 @@ import { RequireRole } from '@/components/auth/require-role';
 import { useAuth } from '@/hooks/use-auth';
 import {
   API_SCOPES,
+  AGENTOS_SALES_SCOPES,
   SCOPE_DESCRIPTIONS,
   type ApiScope,
 } from '@/lib/api-keys/scopes';
@@ -380,7 +381,7 @@ function CreateKeyDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="border-border bg-popover sm:max-w-md">
+      <DialogContent className="border-border bg-popover max-h-[90dvh] overflow-y-auto sm:max-w-md">
         {createdKey ? (
           <>
             <DialogHeader>
@@ -445,7 +446,17 @@ function CreateKeyDialog({
               </div>
 
               <div className="space-y-2">
-                <Label className="text-muted-foreground">{t('scopesLabel')}</Label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label className="text-muted-foreground">{t('scopesLabel')}</Label>
+                  <Button variant="outline" size="sm" type="button" disabled={submitting}
+                    onClick={() => {
+                      setScopes([...AGENTOS_SALES_SCOPES]);
+                      if (!name.trim()) setName('AgentOS');
+                    }}>
+                    {t('agentPreset')}
+                  </Button>
+                </div>
+                <p className="text-muted-foreground text-xs">{t('agentPresetHint')}</p>
                 <div className="border-border space-y-2 rounded-md border p-3">
                   {API_SCOPES.map((scope) => (
                     <label
