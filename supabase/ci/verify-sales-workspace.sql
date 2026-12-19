@@ -185,6 +185,11 @@ begin
     -- A suppression survives deletion and recreation of a contact.
     insert into public.contacts(account_id,user_id,phone,name) values(tenant,owner_user,suppressed,'Opt-out fixture') returning id into contact;
     perform set_config('request.jwt.claim.sub',agent_user::text,true);
+    begin
+      perform public.sales_phone_opt_out(contact);
+      raise exception 'Agent opted out an unassigned contact';
+    exception when insufficient_privilege then null; end;
+    perform set_config('request.jwt.claim.sub',owner_user::text,true);
     perform public.sales_phone_opt_out(contact);
     delete from public.contacts where id=contact;
     if not (public.agentsos_contact_context(tenant,suppressed)->>'phone_opted_out')::boolean then
