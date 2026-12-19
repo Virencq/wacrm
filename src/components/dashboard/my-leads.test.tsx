@@ -1,5 +1,7 @@
+import { vi } from 'vitest';
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MyLeads, type Lead, type PersonalQueue } from './my-leads';
 const item: Lead = {
   id: '1',

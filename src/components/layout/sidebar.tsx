@@ -12,6 +12,8 @@ import {
   Bot,
   Crown,
   GitBranch,
+  CalendarClock,
+  FileText,
   LayoutDashboard,
   LogOut,
   MessageSquare,
@@ -99,6 +101,14 @@ const navItems: NavItem[] = [
   { href: "/automations", labelKey: "automations", icon: Zap },
   { href: "/flows", labelKey: "flows", icon: Workflow, beta: true },
   { href: "/agents", labelKey: "aiAgents", icon: Bot },
+];
+
+const agentNavItems: NavItem[] = [
+  { href: "/dashboard", labelKey: "dashboard", icon: LayoutDashboard },
+  { href: "/inbox", labelKey: "inbox", icon: MessageSquare },
+  { href: "/contacts", labelKey: "contacts", icon: Users },
+  { href: "/follow-ups", labelKey: "Follow-ups", icon: CalendarClock },
+  { href: "/quotations", labelKey: "Quotations", icon: FileText },
 ];
 
 const bottomNavItems = [
@@ -208,7 +218,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         {/* Main navigation */}
         <nav className="flex-1 overflow-y-auto px-3 py-4">
           <ul className="flex flex-col gap-1">
-            {navItems.map((item) => {
+            {(accountRole === "agent" ? agentNavItems : navItems).map((item) => {
               if (item.href === "/broadcasts" && profile?.account_role !== "owner" && profile?.account_role !== "admin") return null;
               const isActive =
                 pathname === item.href ||
@@ -237,7 +247,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                     )}
                   >
                     <item.icon className="h-4 w-4" />
-                    <span className="flex-1">{t(item.labelKey as string)}</span>
+                    <span className="flex-1">{accountRole === "agent" && item.labelKey === "inbox" ? "WhatsApp" : accountRole === "agent" && item.labelKey === "contacts" ? "My customers" : item.labelKey === "Follow-ups" || item.labelKey === "Quotations" ? item.labelKey : t(item.labelKey as string)}</span>
                     {item.beta && (
                       <span
                         aria-label={t("beta")}
@@ -272,7 +282,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
           <div className="my-4 border-t border-border" />
 
           <ul className="flex flex-col gap-1">
-            {bottomNavItems.map((item) => {
+            {accountRole !== "agent" && bottomNavItems.map((item) => {
               const isActive = pathname.startsWith(item.href);
               return (
                 <li key={item.href}>
@@ -373,7 +383,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                 <User className="size-4" />
                 {t("menuProfile")}
               </DropdownMenuItem>
-              <DropdownMenuItem
+              {profile?.account_role !== "agent" && <DropdownMenuItem
                 render={
                   <Link
                     href="/settings?tab=whatsapp"
@@ -384,7 +394,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               >
                 <Settings className="size-4" />
                 {t("menuSettings")}
-              </DropdownMenuItem>
+              </DropdownMenuItem>}
               <DropdownMenuSeparator className="bg-border" />
               <DropdownMenuItem
                 onClick={signOut}

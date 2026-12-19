@@ -121,7 +121,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
             <User className="size-4" />
             {t("menuProfile")}
           </DropdownMenuItem>
-          <DropdownMenuItem
+          {profile?.account_role !== "agent" && <DropdownMenuItem
             render={
               <Link
                 href="/settings?tab=whatsapp"
@@ -131,7 +131,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
           >
             <SettingsIcon className="size-4" />
             {t("menuSettings")}
-          </DropdownMenuItem>
+          </DropdownMenuItem>}
           <DropdownMenuSeparator className="bg-border" />
           <DropdownMenuItem
             onClick={signOut}
