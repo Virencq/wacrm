@@ -5,7 +5,7 @@ scripts and automations — send messages, manage contacts, launch
 broadcasts — without going through the dashboard UI.
 
 > **Status:** stable. Authentication, scopes, rate limiting, the
-> messages / contacts / conversations / broadcasts endpoints, and
+> messages / contacts / conversations / broadcasts / call-log endpoints, and
 > outbound event [webhooks](#webhooks) all ship now.
 
 ## Authentication
@@ -50,6 +50,10 @@ it. Grant the minimum.
 | `conversations:read` | List and read conversations              |
 | `broadcasts:send`    | Launch broadcast campaigns               |
 | `webhooks:manage`    | Register and manage outbound webhooks    |
+| `calls:read`          | Read AI/GSM call records                  |
+| `calls:write`         | Save AI/GSM call results                  |
+| `deals:read`          | Read CRM opportunities and callback context |
+| `deals:write`         | Apply AgentsOS sales outcomes |
 
 A key with **no scopes** still authenticates and can call
 `GET /api/v1/me` — useful for verifying a key works.
@@ -173,6 +177,52 @@ Response (201):
 Domain error codes beyond the table above: `whatsapp_not_configured`
 (400), `meta_error` (502 — the request reached Meta and it rejected the
 send), `template_malformed` (500).
+
+### `POST /api/v1/calls`
+
+Record an attempted or completed AI/GSM call. Scope: `calls:write`.
+The endpoint finds or creates the contact using the international phone
+number and stores the call result. If a summary or outcome is supplied,
+it also adds a note to the contact timeline.
+
+Required: `phone` in international format with leading `+`.
+Optional: `contact_name`, `email`, `company`, `provider`,
+`provider_call_id`, `status`, `outcome`, `summary`, `transcript`,
+`duration_seconds`, `started_at`, `ended_at`, `metadata`.
+
+Statuses: `completed`, `no_answer`, `busy`, `failed`, `cancelled`.
+Use the same `provider` and `provider_call_id` when retrying a callback;
+the endpoint returns the existing record instead of duplicating it.
+
+### `GET /api/v1/calls`
+
+List call records for the API key's account. Scope: `calls:read`.
+Optional filters: `?status=completed`, `?contact_id=<uuid>`,
+and `?limit=50` (maximum 100). It uses the shared cursor pagination contract. Response includes contact details,
+status, outcome, summary, duration and timestamps.
+
+See [Voice-agent integration](./voice-agent-integration.md) for a
+complete example and guidance on daily caps, scheduling and retries.
+
+### AgentsOS sales integration
+
+`GET /api/v1/calls/sales` checks readiness and `POST /api/v1/calls/sales`
+records sales-focused outcomes, updates contacts and open deals, and
+optionally reconciles an exact follow-up reminder. Both require
+`calls:write`, `contacts:write` and `deals:write`.
+
+`GET /api/v1/deals` lists open CRM opportunities and their contact
+information (scopes: `deals:read`, `contacts:read`). Use `due=true` for due
+reminders excluding recorded phone opt-outs and missing phone numbers.
+Standard cursor pagination and optional `contact_id` filter apply.
+
+`GET /api/v1/calls/context?phone=%2B919123456789` returns caller contact,
+phone opt-out, open opportunities, and latest call summary (scopes:
+`deals:read`, `contacts:read`, `calls:read`). Fail closed if unavailable;
+a missing opt-out does not constitute consent.
+
+Requires migrations 061–063. See [AgentsOS integration](./voice-agent-integration.md#agentsos-sales-integration-migrations-061063)
+for payloads, data ownership and safe callback reconciliation.
 
 ### `GET /api/v1/contacts`
 

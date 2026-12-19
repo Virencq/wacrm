@@ -242,7 +242,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .select("id, name, default_currency")
             .eq("id", data.account_id)
             .maybeSingle();
-          if (accountErr) {
+          if (accountErr || !account) {
+            // A missing currency column or a failed direct read must not hide
+            // the workspace name. Keep the fallback scoped to this membership.
+            try {
+              const response = await fetch("/api/account", { cache: "no-store" });
+              const summary = response.ok ? (await response.json()).account : null;
+              if (summary?.id === data.account_id && typeof summary.name === "string") {
+                accountRow = { id: summary.id, name: summary.name, default_currency: DEFAULT_CURRENCY };
+              }
+            } catch {
+              // The profile still supplies the role and account ID.
+            }
+          }
+          if (accountErr && !accountRow) {
             console.error("[AuthProvider] fetchAccount error:", {
               message: accountErr.message,
               details: accountErr.details,

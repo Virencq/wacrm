@@ -133,6 +133,7 @@ function makeSupabaseMock() {
         error: null,
       })),
     },
+    rpc: vi.fn(async (): Promise<{error: null | string}> => ({error:null})),
     from: vi.fn((table: string) => builder(table)),
   }
 }
@@ -331,6 +332,24 @@ describe('POST /api/whatsapp/send — role enforcement', () => {
     expect(res.status).toBe(403)
     expect(sendTemplateMessage).not.toHaveBeenCalled()
     expect(messageInserts).toHaveLength(0)
+  })
+
+  it('blocks payment instructions before Meta delivery and logs the chat only', async () => {
+    callerRole = 'agent'
+    const res = await postContactTemplate({ template_params: ['agent@ybl'] })
+    expect(res.status).toBe(403)
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('report_outbound_risk', {
+      p_chat: expect.any(String), p_kind: 'Payment details blocked',
+    })
+    expect(sendTemplateMessage).not.toHaveBeenCalled()
+  })
+
+  it('stops a flagged send when review logging fails', async () => {
+    callerRole = 'agent'
+    supabaseMock.rpc.mockResolvedValueOnce({error:'offline'})
+    const res = await postContactTemplate({ template_params: ['9876543210'] })
+    expect(res.status).toBe(503)
+    expect(sendTemplateMessage).not.toHaveBeenCalled()
   })
 
   it('allows an agent through', async () => {

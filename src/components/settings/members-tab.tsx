@@ -4,10 +4,8 @@
 // MembersTab — Settings → Members
 //
 // Two stacked sections:
-//   1. Roster   — every member of the account. Admin+ can change a
-//                 teammate's role inline and remove them. Owner row
-//                 is non-editable everywhere (transfer is its own
-//                 separate flow, deferred to a later PR).
+//   1. Roster shows existing roles without converting legacy members.
+//      Managers can transfer work and remove team members.
 //   2. Pending  — outstanding invite links. Admin+ can revoke. The
 //                 plaintext URL is gone after the create dialog
 //                 closes, so we surface a "revoke + new link" hint
@@ -46,6 +44,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
@@ -55,15 +54,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { useTranslations } from 'next-intl';
 import { RequireRole } from '@/components/auth/require-role';
+import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { usePresence } from '@/hooks/use-presence';
 import type { AccountRole } from '@/lib/auth/roles';
@@ -93,13 +86,6 @@ interface Invitation {
   expires_at: string;
 }
 
-// These roles are translated via `useTranslations("Settings.roles")` where they are used.
-const EDITABLE_ROLES: { value: AccountRole }[] = [
-  { value: 'admin' },
-  { value: 'agent' },
-  { value: 'viewer' },
-];
-
 // Per-role chip metadata (icon / label / colour) lives in the shared
 // ROLE_META module so this roster and the Overview identity chip can't
 // drift. The colour scale runs amber (owner — scarce, immutable) →
@@ -124,10 +110,151 @@ function fmtExpiresIn(iso: string, t: (key: string, values?: Record<string, stri
   return t('expiresInHours', { hours });
 }
 
+function Handoff({ accountId, source, members, close, done }: {
+  accountId: string;
+  source: Member;
+  members: Member[];
+  close: () => void;
+  done: (removed: boolean) => void;
+}) {
+  const t = useTranslations('Settings.members');
+  const [preview, setPreview] = useState<{ deals: number; chats: number } | null>(null);
+  const [error, setError] = useState('');
+  const [recipient, setRecipient] = useState('');
+  const [remove, setRemove] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const choices = members.filter(m => m.user_id !== source.user_id && m.role !== 'viewer');
+  const target = choices.find(m => m.user_id === recipient);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const result = await createClient().rpc('sales_handoff', {
+        p_account: accountId, p_source: source.user_id,
+      });
+      if (!active) return;
+      if (result.error || !result.data) {
+        setError(t(result.error?.code === 'PGRST202' ? 'needMigration' : 'handoffError'));
+      } else setPreview(result.data);
+    }
+    void load().catch(() => { if (active) setError(t('networkError')); });
+    return () => { active = false; };
+  }, [accountId, source.user_id, t]);
+
+  async function submit() {
+    if (!target || busy || !preview || error) return;
+    setBusy(true);
+    try {
+      const result = await createClient().rpc('sales_handoff', {
+        p_account: accountId, p_source: source.user_id, p_recipient: target.user_id,
+        p_remove: remove, p_expected_deals: preview.deals, p_expected_chats: preview.chats,
+      });
+      if (result.error || !result.data) {
+        setError(t(result.error?.code === 'P0001' ? 'handoffChanged' : 'handoffError'));
+        return;
+      }
+      toast.success(t('handoffDone', { name: target.full_name || target.email || t('unnamed') }));
+      done(remove);
+    } catch {
+      setError(t('networkError'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t('handoff')}</DialogTitle>
+          <DialogDescription>{source.full_name || source.email || t('unnamed')}</DialogDescription>
+        </DialogHeader>
+        {error ? <p role="alert">{error}</p> : !preview ? <Loader2 className="size-5 animate-spin" /> : (
+          <>
+            <p className="text-sm">{t('workCounts', { ...preview })}</p>
+            {preview.deals + preview.chats > 0 && (
+              <>
+                <label className="grid gap-2 text-sm">{t('moveTo')}
+                  <select className="w-full rounded-md border bg-background p-2" value={recipient}
+                    disabled={busy} onChange={e => setRecipient(e.target.value)}>
+                    <option value="">—</option>
+                    {choices.map(m => <option key={m.user_id} value={m.user_id}>
+                      {m.full_name || t('unnamed')} {m.email ? '(' + m.email + ')' : ''}
+                    </option>)}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" disabled={busy} checked={remove} onChange={e => setRemove(e.target.checked)} />
+                  {t('alsoRemove')}
+                </label>
+                {remove && <p className="text-sm text-destructive">{t.rich('removeDialogDesc', {
+                  name: source.full_name || t('unnamed'), bold: chunks => <strong>{chunks}</strong>,
+                })}</p>}
+              </>
+            )}
+          </>
+        )}
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={close}>{t('cancel')}</Button>
+          <Button variant={remove ? 'destructive' : 'default'} onClick={submit}
+            disabled={busy || !target || !!error || !preview || preview.deals + preview.chats === 0}>
+            {t(remove ? 'moveRemove' : 'handoff')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CompanyName({ name }: { name: string }) {
+  const t = useTranslations('Settings.members');
+  const { refreshProfile } = useAuth();
+  const [draft, setDraft] = useState(name);
+  const [current, setCurrent] = useState(name);
+  const [saving, setSaving] = useState(false);
+  const trimmed = draft.trim();
+
+  async function save() {
+    if (!trimmed || trimmed === current || saving) return;
+    setSaving(true);
+    try {
+      const response = await fetch('/api/account', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      setCurrent(result.account.name);
+      setDraft(result.account.name);
+      await refreshProfile();
+      toast.success(t('companySaved'));
+    } catch {
+      toast.error(t('companyError'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="space-y-2 rounded-xl border border-border bg-card p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <label htmlFor="company-name" className="text-sm font-medium">{t('company')}</label>
+      <div className="flex max-w-xl items-center gap-2">
+        <Input id="company-name" value={draft} required maxLength={80} disabled={saving}
+          onChange={(event) => setDraft(event.target.value)} aria-describedby="company-help" />
+        <Button type="submit" variant="outline" disabled={saving || !trimmed || trimmed === current}>
+          {t('saveCompany')}
+        </Button>
+      </div>
+      <p id="company-help" className="text-xs text-muted-foreground">{t('companyHelp')}</p>
+    </form>
+  );
+}
+
 export function MembersTab() {
   const t = useTranslations('Settings.members');
   const tRoles = useTranslations('Settings.roles');
-  const { user, canManageMembers } = useAuth();
+  const { user, account, accountId, canManageMembers } = useAuth();
   const { getPresence, getRow, now } = usePresence();
 
   const [members, setMembers] = useState<Member[]>([]);
@@ -135,6 +262,7 @@ export function MembersTab() {
   const [loading, setLoading] = useState(true);
 
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [handoff, setHandoff] = useState<Member | null>(null);
   const [removingMember, setRemovingMember] = useState<Member | null>(null);
   const [pendingMemberAction, setPendingMemberAction] = useState<string | null>(
     null,
@@ -179,54 +307,6 @@ export function MembersTab() {
   useEffect(() => {
     void loadEverything();
   }, [loadEverything]);
-
-  async function handleRoleChange(member: Member, nextRole: AccountRole) {
-    if (member.role === nextRole) return;
-    // Optimistic update — flip the dropdown immediately so the UI
-    // feels snappy. If the server PATCH fails we revert below so
-    // the dropdown doesn't lie about the persisted state.
-    const previousRole = member.role;
-    setPendingMemberAction(member.user_id);
-    setMembers((prev) =>
-      prev.map((m) =>
-        m.user_id === member.user_id ? { ...m, role: nextRole } : m,
-      ),
-    );
-    try {
-      const res = await fetch(`/api/account/members/${member.user_id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: nextRole }),
-      });
-      if (!res.ok) {
-        // Revert the optimistic flip. The toast on its own wasn't
-        // enough — the dropdown was left showing the new role
-        // forever, so the next interaction operated on a wrong
-        // baseline (re-trying the same change would no-op via the
-        // `member.role === nextRole` guard at the top).
-        setMembers((prev) =>
-          prev.map((m) =>
-            m.user_id === member.user_id ? { ...m, role: previousRole } : m,
-          ),
-        );
-        const payload = await res.json().catch(() => ({}));
-        toast.error(payload.error || t('updateRoleFailed'));
-        return;
-      }
-      toast.success(t('updatedToast', { name: member.full_name || t('unnamed'), role: tRoles(nextRole) }));
-    } catch (err) {
-      // Same revert on network failure.
-      setMembers((prev) =>
-        prev.map((m) =>
-          m.user_id === member.user_id ? { ...m, role: previousRole } : m,
-        ),
-      );
-      console.error('[MembersTab] role change error:', err);
-      toast.error(t('networkError'));
-    } finally {
-      setPendingMemberAction(null);
-    }
-  }
 
   async function handleRemove() {
     if (!removingMember) return;
@@ -294,6 +374,10 @@ export function MembersTab() {
           </RequireRole>
         }
       />
+
+      {canManageMembers && (
+        <CompanyName key={accountId + ':' + (account?.name ?? '')} name={account?.name ?? ''} />
+      )}
 
       {/* Live presence summary across the roster. Updates without a
           full refresh as heartbeats and the local re-derive tick land. */}
@@ -409,43 +493,18 @@ export function MembersTab() {
                       below the identity block; on desktop it sits
                       inline. Items align to the start on mobile so the
                       role dropdown lines up under the avatar. */}
-                  <div className="flex items-center gap-2 sm:gap-3">
-                    {/* Role display / editor. Inline Select is admin+
-                        only AND not allowed on the owner row (owner
-                        changes go through transfer, which lands later). */}
-                    {canManageMembers && !isOwnerRow && !isSelf ? (
-                      <Select
-                        value={member.role}
-                        onValueChange={(v) =>
-                          // Base UI Select can emit null on clear. We
-                          // don't expose a clear affordance, so the
-                          // guard is defensive — but the typed
-                          // signature requires it.
-                          v && handleRoleChange(member, v as AccountRole)
-                        }
-                      >
-                        <SelectTrigger
-                          className="w-32 bg-muted border-border text-foreground"
-                          disabled={isBusy}
-                        >
-                          <SelectValue>{tRoles(member.role)}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {EDITABLE_ROLES.map((r) => (
-                            <SelectItem key={r.value} value={r.value}>
-                              {tRoles(r.value)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                    {canManageMembers && !isOwnerRow && !isSelf && member.role !== 'viewer' && (
+                      <Button variant="outline" size="sm" disabled={isBusy} onClick={() => setHandoff(member)}>
+                        {t('handoff')}
+                      </Button>
+                    )}
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${roleMeta.className}`}
                       >
                         <RoleIcon className="size-3.5" />
                         {tRoles(member.role)}
                       </span>
-                    )}
 
                     {/* Remove. Admin+ only; never on the owner row;
                         never on yourself. Pre-polish styling was
@@ -560,6 +619,14 @@ export function MembersTab() {
         </div>
       </RequireRole>
 
+      {handoff && accountId && canManageMembers && (
+        <Handoff accountId={accountId} source={handoff} members={members}
+          close={() => setHandoff(null)}
+          done={removed => {
+            if (removed) setMembers(prev => prev.filter(m => m.user_id !== handoff.user_id));
+            setHandoff(null);
+          }} />
+      )}
       <InviteMemberDialog
         open={inviteOpen}
         onOpenChange={setInviteOpen}
@@ -585,6 +652,15 @@ export function MembersTab() {
               })}
             </DialogDescription>
           </DialogHeader>
+          {removingMember && removingMember.role !== 'viewer' && (
+            <div className="space-y-2 text-sm">
+              <p>{t('unassignedWarning')}</p>
+              <Button variant="outline" disabled={!!pendingMemberAction} onClick={() => {
+                setHandoff(removingMember);
+                setRemovingMember(null);
+              }}>{t('handoff')}</Button>
+            </div>
+          )}
           <DialogFooter className="bg-popover border-border">
             <Button
               variant="outline"

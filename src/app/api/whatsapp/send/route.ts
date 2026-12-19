@@ -1,3 +1,5 @@
+import { agentSignature } from '@/lib/sales/agent-signature'
+import { outboundRisk } from '@/lib/sales/outbound-risk'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -36,7 +38,7 @@ export async function POST(request: Request) {
     // still delivered a real WhatsApp message to the customer and merely
     // failed to record it (surfacing as "sent to Meta but failed to save
     // to DB"). RLS can't un-send that, so the role check belongs here.
-    const { supabase, accountId, userId } = await requireRole('agent')
+    const { supabase, accountId, userId, role, account } = await requireRole('agent')
 
     // Per-user rate limit. Bucket key is scoped to this route so
     // `/broadcast` has an independent budget.
@@ -152,6 +154,27 @@ export async function POST(request: Request) {
       )
     }
 
+    if (role === 'agent') {
+      const risk = outboundRisk([content_text, filename, template_params, template_message_params, interactive_payload, media_url])
+      if (risk) {
+        const { error } = await supabase.rpc('report_outbound_risk', {
+          p_chat: conversationId, p_kind: risk,
+        })
+        if (error) return NextResponse.json({ error: 'Could not record the review. Try again.' }, { status: 503 })
+        if (risk === 'Payment details blocked') {
+          return NextResponse.json({ error: 'Ask the owner to send approved payment instructions.' }, { status: 403 })
+        }
+      }
+    }
+
+    let signedText = content_text;
+    if (role === 'agent' && message_type === 'text' && typeof content_text === 'string') {
+      const { data: agent, error: profileError } = await supabase.from('profiles')
+        .select('full_name').eq('user_id', userId).eq('account_id', accountId).single();
+      if (profileError) return NextResponse.json({ error: 'Could not verify sender.' }, { status: 503 });
+      signedText = agentSignature(content_text, agent?.full_name, account?.name);
+    }
+
     // Delegate to the shared send core (validates, sends to Meta with
     // phone-variant retry, persists, pauses active flow runs). Its
     // `SendMessageError` carries a machine code + HTTP status; the
@@ -160,7 +183,7 @@ export async function POST(request: Request) {
       const result = await sendMessageToConversation(supabase, accountId, {
         conversationId,
         messageType: message_type,
-        contentText: content_text,
+        contentText: signedText,
         mediaUrl: media_url,
         filename,
         templateName: template_name,

@@ -25,6 +25,12 @@ describe('parseTagCell', () => {
 });
 
 describe('parseContactCsv', () => {
+  it('recognizes a phone header in Excel-exported UTF-8 BOM CSV files', () => {
+    const { rows, hasPhoneColumn } = parseContactCsv('\uFEFFphone,name\n+919876543210,Alice');
+    expect(hasPhoneColumn).toBe(true);
+    expect(rows[0]?.phone).toBe('+919876543210');
+  });
+
   it('parses optional tags column', () => {
     const csv = `phone,name,tags
 +15551234567,Alice,"VIP, Lead"

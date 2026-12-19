@@ -17,7 +17,7 @@
     "linkInvalid": "No se pudo iniciar sesión con ese enlace. Si estabas confirmando tu correo, es posible que ya esté verificado; inicia sesión abajo. Para restablecer la contraseña, pide un enlace nuevo y ábrelo en el mismo navegador desde el que lo solicitaste."
   },
   "Sidebar": {
-    "title": "Plantilla de CRM para WhatsApp",
+    "title": "WACRM",
     "primaryNav": "Principal",
     "dashboard": "Panel",
     "inbox": "Bandeja de entrada",
@@ -796,6 +796,15 @@
       "lost": "Perdido"
     },
     "form": {
+      "rating": "Interés",
+      "hot": "Alto",
+      "warm": "Medio",
+      "cold": "Bajo",
+      "unrated": "Sin evaluar",
+      "choosePipeline": "Selecciona un embudo",
+      "setupPipeline": "Abre Embudos para configurar etapas",
+      "pipelineError": "No se pudieron cargar los embudos",
+      "dealsError": "No se pudieron cargar los negocios",
       "editDeal": "Editar negocio",
       "newDeal": "Nuevo negocio",
       "title": "Título",
@@ -1628,6 +1637,11 @@
       "loading": "Cargando…"
     },
     "members": {
+      "company": "Nombre de la empresa",
+      "saveCompany": "Guardar",
+      "companyHelp": "Aparece en la barra lateral y las invitaciones. Los nombres personales no cambian.",
+      "companySaved": "Nombre de empresa guardado",
+      "companyError": "No se pudo guardar el nombre",
       "title": "Miembros del equipo",
       "description": "Personas con acceso a esta cuenta. Los roles controlan lo que cada compañero puede hacer.",
       "inviteMember": "Invitar miembro",
@@ -1659,6 +1673,16 @@
       "revokeFailed": "Error al revocar la invitación",
       "networkError": "No se pudo conectar con el servidor",
       "memberAlt": "Miembro",
+      "handoff": "Transferir trabajo",
+      "workCounts": "Negocios abiertos: {deals} · Chats abiertos o pendientes: {chats}",
+      "moveTo": "Transferir a",
+      "alsoRemove": "También quitar a este miembro del espacio",
+      "moveRemove": "Transferir y quitar",
+      "handoffDone": "Trabajo transferido a {name}.",
+      "handoffChanged": "Los datos cambiaron. Vuelve a abrir la vista previa.",
+      "handoffError": "No se pudo confirmar la transferencia. Actualiza antes de reintentar.",
+      "needMigration": "Aplica la migración 068 para habilitar las transferencias.",
+      "unassignedWarning": "Sin transferencia, los negocios abiertos y los chats asignados quedarán sin responsable.",
       "removeDialogTitle": "Quitar miembro",
       "removeDialogDesc": "¿Quitar a <bold>{name}</bold> de la cuenta? Se cerrará su sesión en esta cuenta y recibirá una cuenta personal nueva en su próximo inicio de sesión. Su acceso no se elimina.",
       "cancel": "Cancelar",
@@ -2101,8 +2125,13 @@
     },
     "apiKeys": {
       "title": "Claves de API",
-      "description": "Las claves autentican la API REST pública (<apiCode>/api/v1</apiCode>) para que construyas tus propias automatizaciones. Envíalas como <headerCode>Authorization: Bearer &lt;key&gt;</headerCode>.",
+      "description": "Las claves autentican la API REST pública (<apiCode>/api/v1</apiCode>) para que construyas tus propias automatizaciones. Envíalas como <headerCode>Authorization: Bearer YOUR_API_KEY</headerCode>.",
       "newApiKey": "Nueva clave de API",
+      "agentPreset": "Usar permisos de AgentOS",
+      "agentPresetHint": "Sustituye la selección por lectura y escritura solo de contactos, llamadas y negocios.",
+      "showRevoked": "Mostrar claves revocadas ({count})",
+      "showExpired": "Mostrar claves caducadas ({count})",
+      "noActiveKeys": "No hay claves de API activas.",
       "noApiKeys": "Aún no hay claves de API.",
       "createOneHint": "Haz clic en <bold>Nueva clave de API</bold> para crear una.",
       "askAdminHint": "Pide a un administrador que cree una.",
@@ -2269,7 +2298,7 @@
     "titleJoin": "Crear cuenta y unirse",
     "title": "Crear cuenta",
     "descJoin": "Verifica tu correo y luego acepta la invitación para unirte a tu equipo.",
-    "desc": "Empieza a usar la Plantilla de CRM para WhatsApp",
+    "desc": "Empieza a usar WACRM",
     "fullNameLabel": "Nombre completo",
     "fullNamePlaceholder": "Juan Pérez",
     "emailLabel": "Correo electrónico",
@@ -2461,7 +2490,7 @@
     "lastMessage": " Último mensaje del cliente: “{message}”"
   },
   "Metadata": {
-    "description": "Plantilla de CRM para WhatsApp que puedes alojar tú mismo."
+    "description": "Gestiona conversaciones, ventas y seguimientos en WACRM."
   },
   "Currency": {
     "USD": "Dólar estadounidense",

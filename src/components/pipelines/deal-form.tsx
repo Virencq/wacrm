@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { CURRENCIES } from "@/lib/currency";
+import { signedInRunLink } from "@/lib/sales/run-link";
 import { contactSearchFilter } from "@/lib/contacts/search-filter";
 import {
   CONTACT_PICKER_LIMIT,
@@ -42,6 +43,7 @@ import { useTranslations } from "next-intl";
 interface DealFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialContact?: Contact;
   deal?: Deal | null;
   pipelineId: string;
   stages: PipelineStage[];
@@ -53,6 +55,7 @@ export function DealForm({
   open,
   onOpenChange,
   deal,
+  initialContact,
   pipelineId,
   stages,
   defaultStageId,
@@ -60,7 +63,7 @@ export function DealForm({
 }: DealFormProps) {
   const t = useTranslations("Pipelines.form");
   const supabase = createClient();
-  const { accountId, defaultCurrency } = useAuth();
+  const { accountId, defaultCurrency, profile, canEditSettings } = useAuth();
 
   const [title, setTitle] = useState("");
   const [value, setValue] = useState("");
@@ -69,6 +72,8 @@ export function DealForm({
   const [stageId, setStageId] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
   const [expectedCloseDate, setExpectedCloseDate] = useState("");
+  const [rating, setRating] = useState<Deal["lead_temperature"]>(null);
+  const [followUp, setFollowUp] = useState("");
   const [notes, setNotes] = useState("");
 
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -80,6 +85,8 @@ export function DealForm({
     useState<Conversation | null>(null);
 
   const [saving, setSaving] = useState(false);
+  const [lossReason, setLossReason] = useState("");
+  const [competitor, setCompetitor] = useState("");
   const [statusAction, setStatusAction] = useState<DealStatus | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -90,9 +97,12 @@ export function DealForm({
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!open) return;
+    setRating(deal?.lead_temperature ?? null);
     setConfirmDelete(false);
+    setLossReason(deal?.loss_reason ?? "");
+    setCompetitor(deal?.competitor ?? "");
     setContactSearch("");
-    setPickedContact(deal?.contact ?? null);
+    setPickedContact(deal?.contact ?? initialContact ?? null);
     if (deal) {
       setTitle(deal.title);
       setValue(String(deal.value ?? ""));
@@ -103,33 +113,36 @@ export function DealForm({
       setStageId(deal.stage_id);
       setAssignedTo(deal.assigned_to ?? "");
       setExpectedCloseDate(deal.expected_close_date ?? "");
+      const due = deal.follow_up_at ? new Date(deal.follow_up_at) : null;
+      setFollowUp(due ? new Date(due.getTime()-due.getTimezoneOffset()*60000).toISOString().slice(0,16) : "");
       setNotes(deal.notes ?? "");
     } else {
       setTitle("");
       setValue("");
       setCurrency(defaultCurrency);
-      setContactId("");
+      setContactId(initialContact?.id ?? "");
       setStageId(defaultStageId || stages[0]?.id || "");
       setAssignedTo("");
       setExpectedCloseDate("");
+      setFollowUp("");
       setNotes("");
     }
-  }, [open, deal, defaultStageId, stages, defaultCurrency]);
+  }, [open, deal, initialContact, defaultStageId, stages, defaultCurrency]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Load supporting data once the sheet is open
   useEffect(() => {
-    if (!open) return;
+    if (!open || !accountId) return;
     let cancelled = false;
     (async () => {
-      const p = await supabase.from("profiles").select("*").order("full_name");
+      const p = await supabase.from("profiles").select("*").eq("account_id", accountId).in("account_role", ["agent", "admin", "owner"]).order("full_name");
       if (cancelled) return;
       setProfiles((p.data ?? []) as Profile[]);
     })();
     return () => {
       cancelled = true;
     };
-  }, [open, supabase]);
+  }, [open, supabase, accountId]);
 
   useEffect(() => {
     if (!open || !accountId) return;
@@ -190,22 +203,25 @@ export function DealForm({
     setSaving(true);
 
     const payload = {
+      ...(deal?.status === "lost" ? {loss_reason: lossReason || null, competitor: competitor.trim() || null} : {}),
+      ...(rating !== (deal?.lead_temperature ?? null) ? { lead_temperature: rating } : {}),
       title: title.trim(),
       value: parseFloat(value) || 0,
       currency,
       contact_id: contactId,
       pipeline_id: pipelineId,
       stage_id: stageId,
-      assigned_to: assignedTo || null,
+      assigned_to: canEditSettings ? assignedTo || null : profile?.id ?? null,
       notes: notes.trim() || null,
       expected_close_date: expectedCloseDate || null,
+      ...(followUp || deal?.follow_up_at ? {follow_up_at: followUp ? new Date(followUp).toISOString() : null} : {}),
     };
 
     if (deal) {
       const { error } = await supabase
         .from("deals")
         .update(payload)
-        .eq("id", deal.id);
+        .eq("id", deal.id).select("id").single();
       if (error) {
         toast.error(t("toastFailedSave"));
         setSaving(false);
@@ -244,11 +260,30 @@ export function DealForm({
 
   async function handleStatusChange(status: DealStatus) {
     if (!deal) return;
+    if (status === "lost" && !lossReason) {
+      toast.error("Select a loss reason before marking this deal lost.");
+      return;
+    }
+    if (status === "lost" && !canEditSettings) {
+      setStatusAction(status);
+      const { error } = await supabase.rpc("request_loss", {
+        p_deal: deal.id, p_reason: lossReason, p_competitor: competitor.trim() || null,
+      });
+      setStatusAction(null);
+      if (error) {
+        toast.error(error.code === "23505" ? "Already awaiting owner review." : "Could not request review.");
+        return;
+      }
+      toast.success("Sent to the owner. The lead stays open until approved.");
+      onOpenChange(false);
+      return;
+    }
     setStatusAction(status);
     const { error } = await supabase
       .from("deals")
-      .update({ status })
-      .eq("id", deal.id);
+      .update({ status, loss_reason: status === "lost" ? lossReason : null,
+        competitor: status === "lost" ? competitor.trim() || null : null })
+      .eq("id", deal.id).select("id").single();
     setStatusAction(null);
     if (error) {
       toast.error(t("toastFailedStatus"));
@@ -395,7 +430,8 @@ export function DealForm({
             <div className="grid gap-2">
               <Label className="text-muted-foreground">{t("assignedTo")}</Label>
               <select
-                value={assignedTo}
+                disabled={!canEditSettings}
+                value={canEditSettings ? assignedTo : profile?.id ?? ""}
                 onChange={(e) => setAssignedTo(e.target.value)}
                 className="h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary"
               >
@@ -409,6 +445,23 @@ export function DealForm({
             </div>
 
             <div className="grid gap-2">
+              {(!deal || deal.status === "open") && (
+                <>
+                  <Label htmlFor="sales-rating">{t("rating")}</Label>
+                  <select id="sales-rating" className="h-9 rounded-lg border border-border bg-muted px-2 text-sm"
+                    value={rating ?? ""} onChange={(event) => setRating((event.target.value || null) as Deal["lead_temperature"])}>
+                    <option value="">{t("unrated")}</option>
+                    {(["hot", "warm", "cold"] as const).map((level) => (
+                      <option key={level} value={level}>{t(level)}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+              <Label htmlFor="sales-due">Follow-up · local time</Label>
+              <Input id="sales-due" type="datetime-local" value={followUp} onChange={e=>setFollowUp(e.target.value)} />
+              {signedInRunLink(deal?.agentsos_link) && (
+                <a className="text-sm underline" href={signedInRunLink(deal?.agentsos_link)!} target="_blank" rel="noopener noreferrer">Open recording and transcript in AgentsOS</a>
+              )}
               <Label className="text-muted-foreground">{t("notes")}</Label>
               <Textarea
                 value={notes}
@@ -423,6 +476,17 @@ export function DealForm({
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                   {t("status")}
                 </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label>Loss reason
+                    <select className="block w-full rounded border bg-background p-2" value={lossReason} onChange={e => setLossReason(e.target.value)}>
+                      <option value="">Select if lost</option>
+                      {["Price","Delivery","Specification","Competitor","Budget","No response","Other"].map(reason => <option key={reason}>{reason}</option>)}
+                    </select>
+                  </label>
+                  <label>Competitor (optional)
+                    <Input maxLength={100} value={competitor} onChange={e => setCompetitor(e.target.value)} />
+                  </label>
+                </div>
                 <div className="flex gap-2">
                   <Button
                     type="button"
@@ -442,7 +506,7 @@ export function DealForm({
                   <Button
                     type="button"
                     onClick={() => handleStatusChange("lost")}
-                    disabled={!!statusAction || deal.status === "lost"}
+                    disabled={!!statusAction || deal.status === "lost" || (!canEditSettings && deal.status !== "open")}
                     className="flex-1 bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
                   >
                     {statusAction === "lost" ? (
@@ -450,7 +514,7 @@ export function DealForm({
                     ) : (
                       <>
                         <X className="mr-1 h-4 w-4" />
-                        {t("markAsLost")}
+                        {canEditSettings ? t("markAsLost") : "Request loss review"}
                       </>
                     )}
                   </Button>
@@ -488,7 +552,7 @@ export function DealForm({
               </Button>
             </div>
 
-            {deal &&
+            {deal && canEditSettings &&
               (confirmDelete ? (
                 <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs">
                   <span className="text-red-300">{t("deletePrompt")}</span>

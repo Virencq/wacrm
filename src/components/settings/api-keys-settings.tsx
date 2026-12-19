@@ -37,6 +37,7 @@ import { RequireRole } from '@/components/auth/require-role';
 import { useAuth } from '@/hooks/use-auth';
 import {
   API_SCOPES,
+  AGENTOS_SALES_SCOPES,
   SCOPE_DESCRIPTIONS,
   type ApiScope,
 } from '@/lib/api-keys/scopes';
@@ -75,6 +76,8 @@ export function ApiKeysSettings() {
 
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showRevoked, setShowRevoked] = useState(false);
+  const [showExpired, setShowExpired] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
 
@@ -94,7 +97,7 @@ export function ApiKeysSettings() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();
@@ -134,6 +137,13 @@ export function ApiKeysSettings() {
     );
   }
 
+  const rows = keys.map((key) => ({ key, status: keyStatus(key) }));
+  const revokedCount = rows.filter(({ status }) => status === 'revoked').length;
+  const expiredCount = rows.filter(({ status }) => status === 'expired').length;
+  const visible = rows.filter(({ status }) =>
+    status === 'active' || (status === 'revoked' ? showRevoked : showExpired)
+  );
+
   return (
     <section className="animate-in fade-in-50 space-y-6 duration-200">
       <SettingsPanelHead
@@ -154,12 +164,29 @@ export function ApiKeysSettings() {
         }
       />
 
-      {keys.length === 0 ? (
+      {(revokedCount > 0 || expiredCount > 0) && (
+        <div className="flex flex-wrap gap-4 text-sm">
+          {revokedCount > 0 && (
+            <Label className="cursor-pointer gap-2">
+              <Checkbox checked={showRevoked} onCheckedChange={(checked) => setShowRevoked(checked === true)} />
+              {t('showRevoked', { count: revokedCount })}
+            </Label>
+          )}
+          {expiredCount > 0 && (
+            <Label className="cursor-pointer gap-2">
+              <Checkbox checked={showExpired} onCheckedChange={(checked) => setShowExpired(checked === true)} />
+              {t('showExpired', { count: expiredCount })}
+            </Label>
+          )}
+        </div>
+      )}
+
+      {visible.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-10 text-center">
             <KeyRound className="text-muted-foreground size-6" />
             <p className="text-muted-foreground mt-2 text-sm">
-              {t('noApiKeys')}
+              {keys.length ? t('noActiveKeys') : t('noApiKeys')}
             </p>
             {canEditSettings ? (
               <p className="text-muted-foreground mt-1 text-xs">
@@ -180,8 +207,7 @@ export function ApiKeysSettings() {
         <Card>
           <CardContent className="p-0">
             <ul className="divide-border divide-y">
-              {keys.map((k) => {
-                const status = keyStatus(k);
+              {visible.map(({ key: k, status }) => {
                 const inactive = status !== 'active';
                 return (
                   <li
@@ -355,7 +381,7 @@ function CreateKeyDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="border-border bg-popover sm:max-w-md">
+      <DialogContent className="border-border bg-popover max-h-[90dvh] overflow-y-auto sm:max-w-md">
         {createdKey ? (
           <>
             <DialogHeader>
@@ -420,7 +446,17 @@ function CreateKeyDialog({
               </div>
 
               <div className="space-y-2">
-                <Label className="text-muted-foreground">{t('scopesLabel')}</Label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label className="text-muted-foreground">{t('scopesLabel')}</Label>
+                  <Button variant="outline" size="sm" type="button" disabled={submitting}
+                    onClick={() => {
+                      setScopes([...AGENTOS_SALES_SCOPES]);
+                      if (!name.trim()) setName('AgentOS');
+                    }}>
+                    {t('agentPreset')}
+                  </Button>
+                </div>
+                <p className="text-muted-foreground text-xs">{t('agentPresetHint')}</p>
                 <div className="border-border space-y-2 rounded-md border p-3">
                   {API_SCOPES.map((scope) => (
                     <label

@@ -9,9 +9,9 @@ import {
   normalizeKey,
 } from '@/lib/contacts/dedupe';
 import {
-  parseContactCsv,
   type ParsedContactRow,
 } from '@/lib/contacts/parse-contact-csv';
+import { parseContactXlsx } from '@/lib/contacts/parse-contact-xlsx';
 import {
   assignImportedContactTags,
   resolveImportTagIds,
@@ -141,6 +141,7 @@ export function ImportModal({
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<{
     imported: number;
+    updated: number;
     skipped: number;
     invalidPhone: number;
     failed: number;
@@ -170,12 +171,30 @@ export function ImportModal({
     setFile(selected);
     setResult(null);
 
-    const text = await selected.text();
+    let parsed;
+    try {
+      const extension = selected.name.toLowerCase().split('.').pop();
+      if (extension === 'xlsx') {
+        parsed = await parseContactXlsx(selected);
+      } else {
+        throw new Error('Choose an .xlsx Excel workbook.');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not read this file.';
+      toast.error(message);
+      setFile(null);
+      setParsedRows([]);
+      setHasTagsColumn(false);
+      setHasCompanyColumn(false);
+      setTagColorByKey(new Map());
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
     const {
       rows,
-      hasTagsColumn: csvHasTags,
-      hasCompanyColumn: csvHasCompany,
-    } = parseContactCsv(text);
+      hasTagsColumn: parsedHasTags,
+      hasCompanyColumn: parsedHasCompany,
+    } = parsed;
 
     if (rows.length === 0) {
       toast.error(t('toastNoValidRows'));
@@ -187,10 +206,10 @@ export function ImportModal({
     }
 
     setParsedRows(rows);
-    setHasTagsColumn(csvHasTags);
-    setHasCompanyColumn(csvHasCompany);
+    setHasTagsColumn(parsedHasTags);
+    setHasCompanyColumn(parsedHasCompany);
 
-    if (csvHasTags && accountId) {
+    if (parsedHasTags && accountId) {
       const { data: tags } = await supabase
         .from('tags')
         .select('name, color')
@@ -221,6 +240,7 @@ export function ImportModal({
         throw new Error(t('notLinkedToAccount'));
 
       let imported = 0;
+      let updated = 0;
       let skipped = 0;
       let failed = 0;
       const failedDetails: { phone: string; name?: string; reason: string }[] =
@@ -239,29 +259,63 @@ export function ImportModal({
 
       // 2) Skip numbers already in this account. One read of the
       //    generated `phone_normalized` column (migration 022) → Set.
-      const { data: existingRows } = await supabase
+      const { data: existingRows, error: existingLookupError } = await supabase
         .from('contacts')
-        .select('phone_normalized')
+        .select('id, phone_normalized, name, email, company')
         .eq('account_id', accountId);
-      const existing = new Set(
+      if (existingLookupError) throw new Error(`Could not check existing contacts before import: ${existingLookupError.message}`);
+      const existingByPhone = new Map(
         (existingRows ?? [])
-          .map(
-            (r) => (r as { phone_normalized: string | null }).phone_normalized
-          )
-          .filter((p): p is string => !!p)
+          .filter((r) => !!r.phone_normalized)
+          .map((r) => [r.phone_normalized as string, r])
       );
 
-      const toInsert = unique.filter((row) => {
-        if (existing.has(normalizeKey(row.phone))) {
-          skipped++;
-          return false;
+      // Existing phone matches are merged, never inserted again. Only
+      // blank database fields are filled; populated values are preserved.
+      const toInsert: typeof unique = [];
+      const tagAssignments: ContactTagAssignment[] = [];
+
+      for (const source of unique) {
+        const existing = existingByPhone.get(normalizeKey(source.phone));
+        if (!existing) {
+          toInsert.push(source);
+          continue;
         }
-        return true;
-      });
+
+        const patch: { name?: string; email?: string; company?: string } = {};
+        if (!existing.name?.trim() && source.name?.trim()) patch.name = source.name.trim();
+        if (!existing.email?.trim() && source.email?.trim()) patch.email = source.email.trim();
+        if (!existing.company?.trim() && source.company?.trim()) patch.company = source.company.trim();
+
+        if (Object.keys(patch).length > 0) {
+          const { error: updateError } = await supabase
+            .from('contacts')
+            .update(patch)
+            .eq('id', existing.id)
+            .eq('account_id', accountId);
+
+          if (updateError) {
+            failed++;
+            failedDetails.push({
+              phone: source.phone,
+              name: source.name,
+              reason: updateError.message || t('unknownReason'),
+            });
+            continue;
+          }
+          updated++;
+        } else {
+          skipped++;
+        }
+
+        if (source.tagNames.length > 0) {
+          tagAssignments.push({ contactId: existing.id, tagNames: source.tagNames });
+        }
+      }
 
       // 3) Resolve tag names → ids (admin+ may auto-create missing tags).
       //    Skip the round-trip when the import carries no tag names.
-      const allTagNames = toInsert.flatMap((row) => row.tagNames);
+      const allTagNames = unique.flatMap((row) => row.tagNames);
       let tagIdByKey = new Map<string, string>();
       let skippedNames: string[] = [];
       if (allTagNames.length > 0) {
@@ -272,8 +326,6 @@ export function ImportModal({
           canCreateTags: canEditSettings,
         }));
       }
-
-      const tagAssignments: ContactTagAssignment[] = [];
 
       // 4) Batch insert the genuinely-new rows in chunks of 50. The DB
       //    unique index is the backstop: a 23505 (race, or a format
@@ -317,7 +369,43 @@ export function ImportModal({
                 });
               }
             } else if (isUniqueViolation(singleErr)) {
-              skipped++;
+              // Another import/webhook may have inserted this phone after
+              // our initial lookup. Re-read it and fill only missing fields.
+              const { data: raced } = await supabase
+                .from('contacts')
+                .select('id, name, email, company')
+                .eq('account_id', accountId)
+                .eq('phone_normalized', normalizeKey(source.phone))
+                .maybeSingle();
+
+              if (raced) {
+                const racePatch: { name?: string; email?: string; company?: string } = {};
+                if (!raced.name?.trim() && source.name?.trim()) racePatch.name = source.name.trim();
+                if (!raced.email?.trim() && source.email?.trim()) racePatch.email = source.email.trim();
+                if (!raced.company?.trim() && source.company?.trim()) racePatch.company = source.company.trim();
+
+                if (Object.keys(racePatch).length > 0) {
+                  const { error: raceUpdateError } = await supabase
+                    .from('contacts')
+                    .update(racePatch)
+                    .eq('id', raced.id)
+                    .eq('account_id', accountId);
+                  if (raceUpdateError) {
+                    failed++;
+                    failedDetails.push({ phone: source.phone, name: source.name, reason: raceUpdateError.message });
+                  } else {
+                    updated++;
+                  }
+                } else {
+                  skipped++;
+                }
+                if (source.tagNames.length > 0) {
+                  tagAssignments.push({ contactId: raced.id, tagNames: source.tagNames });
+                }
+              } else {
+                failed++;
+                failedDetails.push({ phone: source.phone, name: source.name, reason: 'A duplicate phone was detected, but the existing contact could not be loaded.' });
+              }
             } else {
               failed++;
               // Keep the actual DB error instead of discarding it —
@@ -370,6 +458,7 @@ export function ImportModal({
 
       setResult({
         imported,
+        updated,
         skipped,
         invalidPhone,
         failed,
@@ -378,8 +467,11 @@ export function ImportModal({
       });
       if (imported > 0) {
         toast.success(t('toastImported', { count: imported }));
-        onImported();
       }
+      if (updated > 0) {
+        toast.success(`${updated} existing contacts updated with missing information.`);
+      }
+      if (imported > 0 || updated > 0) onImported();
       if (tagsAssigned > 0) {
         toast.success(t('toastTagsAssigned', { count: tagsAssigned }));
       }
@@ -407,11 +499,11 @@ export function ImportModal({
   }
 
   const preview = parsedRows.slice(0, PREVIEW_LIMIT);
-  // Tags: OR — show when the CSV declares a column or preview rows carry
+  // Tags: OR — show when the Excel workbook declares a column or preview rows carry
   // values, so an all-empty tags column still renders for validation.
   const previewHasTags =
     hasTagsColumn || preview.some((row) => row.tagNames.length > 0);
-  // Company: AND — hide unless the CSV declares it and preview has data,
+  // Company: AND — hide unless the Excel workbook declares it and preview has data,
   // avoiding an all-dash column that wastes horizontal space.
   const previewHasCompany =
     hasCompanyColumn && preview.some((row) => row.company?.trim());
@@ -496,7 +588,7 @@ export function ImportModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,text/csv"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={handleFileChange}
             className="hidden"
           />
@@ -609,6 +701,12 @@ export function ImportModal({
                   <div className="text-primary flex items-center gap-1.5 text-sm">
                     <CheckCircle className="size-4 shrink-0" />
                     {t('resultImported', { count: result.imported })}
+                  </div>
+                )}
+                {result.updated > 0 && (
+                  <div className="flex items-center gap-1.5 text-sm text-emerald-400">
+                    <CheckCircle className="size-4 shrink-0" />
+                    {result.updated} existing contacts updated
                   </div>
                 )}
                 {result.tagsAssigned > 0 && (

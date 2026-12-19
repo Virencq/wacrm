@@ -17,7 +17,7 @@
     "linkInvalid": "That link couldn’t be used to sign you in. If you were confirming your email, it may already be verified — just sign in below. For a password reset, request a new link and open it in the same browser you requested it from."
   },
   "Sidebar": {
-    "title": "CRM Template for WhatsApp",
+    "title": "WACRM",
     "primaryNav": "Primary",
     "dashboard": "Dashboard",
     "inbox": "Inbox",
@@ -686,9 +686,9 @@
     },
     "importModal": {
       "title": "Import Contacts",
-      "desc": "Upload a CSV with a required <phoneCode>phone</phoneCode> column. Optional: <nameCode>name</nameCode>, <emailCode>email</emailCode>, <companyCode>company</companyCode>, <tagsCode>tags</tagsCode> (comma-separated; quote multi-tag cells).",
-      "uploadDropzone": "Click to choose a CSV file",
-      "uploadHint": ".csv up to your browser limit",
+      "desc": "Upload an Excel (.xlsx) file with a required <phoneCode>phone</phoneCode> column. Optional: <nameCode>name</nameCode>, <emailCode>email</emailCode>, <companyCode>company</companyCode>, <tagsCode>tags</tagsCode> (comma-separated; quote multi-tag cells).",
+      "uploadDropzone": "Click to choose an Excel (.xlsx) file",
+      "uploadHint": ".xlsx or .csv · up to 20 MB for Excel workbooks",
       "rowsReady": "{count} row ready",
       "rowsReady_plural": "{count} rows ready",
       "preview": "Preview · first {count}",
@@ -719,7 +719,7 @@
       "close": "Close",
       "importBtn": "Import {count} contact",
       "importBtn_plural": "Import {count} contacts",
-      "toastNoValidRows": "No valid rows found. Ensure CSV has a \"phone\" column header.",
+      "toastNoValidRows": "No valid rows found. Ensure the first worksheet has a \"phone\" column header.",
       "toastTagsWarning": "Contacts imported, but some tag assignments failed.",
       "toastImported": "{count} contact imported",
       "toastImported_plural": "{count} contacts imported",
@@ -796,6 +796,15 @@
       "lost": "Lost"
     },
     "form": {
+      "rating": "Lead rating",
+      "hot": "Hot",
+      "warm": "Warm",
+      "cold": "Cold",
+      "unrated": "Not rated",
+      "choosePipeline": "Choose a pipeline",
+      "setupPipeline": "Open Pipelines to set up stages",
+      "pipelineError": "Could not load pipelines",
+      "dealsError": "Could not load deals",
       "editDeal": "Edit Deal",
       "newDeal": "New Deal",
       "title": "Title",
@@ -1628,6 +1637,11 @@
       "loading": "Loading…"
     },
     "members": {
+      "company": "Company name",
+      "saveCompany": "Save",
+      "companyHelp": "Shown to your team in the sidebar and invitations. Personal names stay the same.",
+      "companySaved": "Company name saved",
+      "companyError": "Could not save the company name",
       "title": "Team members",
       "description": "People with access to this account. Roles control what each teammate can do.",
       "inviteMember": "Invite member",
@@ -1659,6 +1673,16 @@
       "revokeFailed": "Failed to revoke invitation",
       "networkError": "Could not reach the server",
       "memberAlt": "Member",
+      "handoff": "Transfer work",
+      "workCounts": "Open deals: {deals} · Open or pending chats: {chats}",
+      "moveTo": "Transfer to",
+      "alsoRemove": "Also remove this member from the workspace",
+      "moveRemove": "Transfer and remove",
+      "handoffDone": "Work transferred to {name}.",
+      "handoffChanged": "Work changed. Reopen the preview to check the counts.",
+      "handoffError": "Could not confirm the transfer. Refresh before retrying.",
+      "needMigration": "Apply database migration 068 to enable transfers.",
+      "unassignedWarning": "Removing without a transfer leaves open deals and assigned chats unassigned.",
       "removeDialogTitle": "Remove member",
       "removeDialogDesc": "Remove <bold>{name}</bold> from the account? They'll be signed out of this account and given a fresh personal account on their next sign-in. Their login isn't deleted.",
       "cancel": "Cancel",
@@ -2101,8 +2125,13 @@
     },
     "apiKeys": {
       "title": "API keys",
-      "description": "Keys authenticate the public REST API (<apiCode>/api/v1</apiCode>) so you can build your own automations. Send them as <headerCode>Authorization: Bearer &lt;key&gt;</headerCode>.",
+      "description": "Keys authenticate the public REST API (<apiCode>/api/v1</apiCode>) so you can build your own automations. Send them as <headerCode>Authorization: Bearer YOUR_API_KEY</headerCode>.",
       "newApiKey": "New API key",
+      "agentPreset": "Use AgentOS preset",
+      "agentPresetHint": "Replaces the selection with read and write access to contacts, calls and deals only.",
+      "showRevoked": "Show revoked keys ({count})",
+      "showExpired": "Show expired keys ({count})",
+      "noActiveKeys": "No active API keys.",
       "noApiKeys": "No API keys yet.",
       "createOneHint": "Click <bold>New API key</bold> to create one.",
       "askAdminHint": "Ask an admin to create one.",
@@ -2269,7 +2298,7 @@
     "titleJoin": "Create account & join",
     "title": "Create account",
     "descJoin": "Verify your email, then accept the invitation to join your team.",
-    "desc": "Get started with CRM Template for WhatsApp",
+    "desc": "Get started with WACRM",
     "fullNameLabel": "Full name",
     "fullNamePlaceholder": "John Doe",
     "emailLabel": "Email",
@@ -2461,7 +2490,7 @@
     "lastMessage": " Last customer message: “{message}”"
   },
   "Metadata": {
-    "description": "Self-hostable CRM template for WhatsApp."
+    "description": "Manage customer conversations, sales and follow-ups in WACRM."
   },
   "Currency": {
     "USD": "US Dollar",

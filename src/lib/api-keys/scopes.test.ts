@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   API_SCOPES,
+  AGENTOS_SALES_SCOPES,
   SCOPE_DESCRIPTIONS,
   hasScope,
   isApiScope,
@@ -10,6 +11,18 @@ import {
 describe('isApiScope', () => {
   it('accepts every declared scope', () => {
     for (const s of API_SCOPES) expect(isApiScope(s)).toBe(true);
+  });
+
+
+  it('includes dedicated voice-agent call scopes', () => {
+    expect(isApiScope('calls:read')).toBe(true);
+    expect(isApiScope('calls:write')).toBe(true);
+    expect(isApiScope('deals:read')).toBe(true);
+    expect(isApiScope('deals:write')).toBe(true);
+    expect(normalizeScopes(['calls:read', 'calls:write'])).toEqual([
+      'calls:read',
+      'calls:write',
+    ]);
   });
 
   it('rejects unknown strings and non-strings', () => {
@@ -60,4 +73,11 @@ describe('SCOPE_DESCRIPTIONS', () => {
       expect(SCOPE_DESCRIPTIONS[s]).toBeTruthy();
     }
   });
+});
+
+it('limits AgentOS to call, deal and contact read/write scopes', () => {
+  expect(normalizeScopes(AGENTOS_SALES_SCOPES)).toEqual(AGENTOS_SALES_SCOPES);
+  expect([...AGENTOS_SALES_SCOPES].sort()).toEqual([
+    'calls:read', 'calls:write', 'contacts:read', 'contacts:write', 'deals:read', 'deals:write',
+  ]);
 });
