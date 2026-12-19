@@ -1,6 +1,10 @@
 # Open CRM from AgentOS
 
-This optional shortcut is for existing verified owners. Keep ordinary login available. It does not register new customers, change billing or sign users out of both products. Opening CRM replaces the current WACRM browser session. Use separate browser profiles on shared computers.
+This optional shortcut gives verified owners access to their company workspace. Keep ordinary login available. Opening CRM replaces the current WACRM browser session. Use separate browser profiles on shared computers.
+
+New companies can use the owner's **Set up CRM** button in AgentOS after migration 072 is applied. Configure AGENTOS_PROVISIONING_SECRET to the same independent secret in both backends as well as the settings below. The owner provides the company name, signs up using the AgentOS email address, verifies that email, then returns to AgentOS and clicks Set up CRM again. AgentOS checks that the confirmed account owns the workspace and saves the link before opening CRM. No automatic association is made by email alone. Pending activation tokens are encrypted in AgentOS configuration and removed when linking succeeds.
+
+The receipt expires after 30 days. If the owner already has a WACRM account, use the verified manual mapping below rather than creating a second account. Rotating WACRM_SSO_SECRET invalidates in-progress setup tokens. Established links continue to work after both servers receive the replacement secret.
 
 1. Apply supabase/migrations/070_owner_sso.sql after 069 and deploy the matching WACRM and AgentOS branches. Confirm both sites use HTTPS, their server clocks agree and any AgentOS CSP allows form submission to the trusted CRM origin.
 2. Generate a fresh secret with node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))" locally. Put the same 64 lowercase hex characters in WACRM .env.local and AgentOS api/.env as WACRM_SSO_SECRET. Keep it out of Git, browsers and logs. This server key authorizes owner access. Never reuse a workspace API key or the provisioning secret.
