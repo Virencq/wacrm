@@ -29,11 +29,7 @@ export default function SignupPage() {
 
 function SignupPageInner() {
   const searchParams = useSearchParams();
-  // When the user lands here from `/join/<token>` we carry the
-  // invite token in the query so it survives the signup → email
-  // verification → redirect round-trip. `emailRedirectTo` below
-  // sends the verified user to /join/<token> so they land on the
-  // redeem step instead of being dropped on /dashboard.
+  const activation = searchParams.get("activation");
   const inviteToken = searchParams.get("invite");
   const t = useTranslations("SignupPage");
 
@@ -45,6 +41,17 @@ function SignupPageInner() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const supabase = createClient();
+
+  const token = inviteToken || activation;
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    return (
+      <main className="grid min-h-screen place-content-center gap-4 p-6 text-center">
+        <h1 className="text-xl font-semibold">WACRM is included with AgentOS</h1>
+        <p>Owners can activate through AgentOS. Sales agents need a team invitation.</p>
+        <Link className="text-primary underline" href="/login">Sign in</Link>
+      </main>
+    );
+  }
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,38 +69,31 @@ function SignupPageInner() {
 
     setLoading(true);
 
-    // Always name our own origin as the place the confirmation link
-    // returns to. Previously this was left unset unless an invite was
-    // involved, so Supabase fell back to its Site URL — which on a
-    // freshly-created or self-hosted project is `http://localhost:3000`
-    // (issue #595) — and even when the Site URL was right the link
-    // landed on `/` with an unexchanged `?code=`, so the user had to
-    // sign in again after verifying. /auth/callback exchanges the link
-    // for a session and forwards to `next` (issue #592). Supabase still
-    // has to allow this origin under Authentication → URL Configuration
-    // → Redirect URLs; see docs/auth-emails.md.
-    const next = inviteToken
-      ? `/join/${encodeURIComponent(inviteToken)}`
-      : "/dashboard";
+    const next = "/dashboard";
     const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
 
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
         data: {
           full_name: fullName,
+          wacrm_token: token,
         },
         emailRedirectTo,
       },
     });
 
     if (error) {
-      setError(error.message);
+      setError(error.message.includes("Database error") ? "Registration failed. Check your email address and request a fresh link." : error.message);
       setLoading(false);
       return;
     }
 
+    if (data.session) {
+      window.location.replace(next);
+      return;
+    }
     setSuccess(true);
     setLoading(false);
   };
@@ -120,11 +120,7 @@ function SignupPageInner() {
           </CardHeader>
           <CardContent>
             <Link
-              href={
-                inviteToken
-                  ? `/login?invite=${encodeURIComponent(inviteToken)}`
-                  : "/login"
-              }
+              href="/login"
             >
               <Button
                 variant="outline"
@@ -151,10 +147,10 @@ function SignupPageInner() {
             )}
           </div>
           <CardTitle className="text-xl text-foreground">
-            {inviteToken ? t("titleJoin") : t("title")}
+            {inviteToken ? t("titleJoin") : "Activate WACRM"}
           </CardTitle>
           <CardDescription className="text-muted-foreground">
-            {inviteToken ? t("descJoin") : t("desc")}
+            {inviteToken ? t("descJoin") : "Use the email address registered with AgentOS."}
           </CardDescription>
         </CardHeader>
         <CardContent>

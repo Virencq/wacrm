@@ -172,7 +172,7 @@ function LoginPageInner() {
               }
               className="text-primary hover:text-primary/80"
             >
-              {t('createAccount')}
+              {inviteToken ? t('createAccount') : 'How to get access'}
             </Link>
           </p>
         </CardContent>
