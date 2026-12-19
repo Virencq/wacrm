@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Readable } from 'node:stream';
+
 import { commercial, indiaDate } from './erpnext.mjs';
 import { report, saveTarget } from './brief.mjs';
 
@@ -114,14 +114,7 @@ test('report escapes names and keeps financial data and target controls owner-on
     risk_count: 0,
   };
   const view = (owner) =>
-    report(
-      { team: [], activity: [], won: 0, lost: 0 },
-      7,
-      'https://crm.neway.asia',
-      b,
-      owner,
-      null
-    );
+    report({ team: [], activity: [], won: 0, lost: 0 }, 7, '', b, owner, null);
   assert.match(view(true), /4 \/ 8 · 50%/);
   assert.match(view(true), /Set daily targets/);
   assert.doesNotMatch(view(false), /Set daily targets|ERPNext|<script>|NaN/);
@@ -136,25 +129,22 @@ test('targets use server account and reject negative input', async () => {
       },
     }),
   };
-  const res = {
-    writeHead(code) {
-      this.code = code;
-      return this;
-    },
-    end() {},
-  };
-  for (const daily of [-1, 5])
-    await saveTarget(
-      Readable.from([
-        'profile=11111111-1111-1111-1111-111111111111&daily=' +
+  for (const daily of [-1, 5]) {
+    const res = await saveTarget(
+      new Request('http://localhost/dashboard/brief', {
+        method: 'POST',
+        body:
+          'profile=11111111-1111-1111-1111-111111111111&daily=' +
           daily +
           '&inr=100&account_id=foreign',
-      ]),
-      res,
+      }),
       db,
       'local'
     );
-  assert.equal(res.code, 303);
+    assert.equal(res.status, daily < 0 ? 400 : 303);
+    if (daily === 5)
+      assert.equal(res.headers.get('location'), '/dashboard/brief?days=7#team');
+  }
   assert.equal(writes.length, 1);
   assert.equal(writes[0].account_id, 'local');
 });

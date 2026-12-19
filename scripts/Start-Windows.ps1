@@ -24,11 +24,14 @@ if ($version -lt [version]'22.12.0') { throw "WACRM requires Node.js 22.12.0 or 
 
 $env:HOSTNAME = '127.0.0.1'
 $env:PORT = "$Port"
+if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
+    throw "Port $Port is in use. Stop the existing WACRM instance before building or starting. Run .\scripts\Stop-Windows.ps1 -Port $Port."
+}
 if ($Build -or -not (Test-Path (Join-Path $RepoRoot '.next\BUILD_ID'))) {
     Write-Host "Building WACRM..." -ForegroundColor Cyan
     npm run build
     if ($LASTEXITCODE -ne 0) { throw "Build failed: exit code $LASTEXITCODE" }
 }
-Write-Host "Starting CRM and owner monitoring. Keep this window open. Ctrl+C stops both." -ForegroundColor Cyan
+Write-Host "Starting WACRM. Keep this window open. Ctrl+C stops the server." -ForegroundColor Cyan
 node --env-file=.env.local (Join-Path $PSScriptRoot 'factory.mjs') $Port
 exit $LASTEXITCODE

@@ -1,10 +1,10 @@
 # Factory morning review
 
-Run migrations through 065 on a staging copy before upgrading the server. Back up the database and verify that a separate restore opens before applying the production migration. Restart the factory launcher with the build flag. The employee dashboard stays on 3000. Use port 3001 locally or the [Access-protected owner site](cloudflare.md) from a phone.
+Apply migrations through 068 after testing a backup restore. Sign in once on the CRM server. Open **Dashboard → Daily report & targets**. Remote use of the report requires [Cloudflare Access](cloudflare.md). Legacy administrators retain the local read-only report without financial figures.
 
 ## Morning routine
 
-1. Review the first ten deals needing attention. The total counts each open deal once when it is overdue, unassigned, or has no follow-up date and no deal update in seven days. Follow phone opt-outs. Use **Open WACRM** to reassign work or schedule a follow-up.
+1. Review the first ten deals needing attention. The total counts each open deal once when it is overdue, unassigned, or has no follow-up date and no deal update in seven days. Follow phone opt-outs. Use **Back to dashboard** to reassign work or schedule a follow-up.
 2. Under **Team**, set each agent's recurring daily targets for completed follow-ups and INR value won. Zero clears a target. Only owners can save targets. Today starts at midnight in India. Refresh the page for updates. No digest is sent outside WACRM.
 3. Under **Results**, compare the selected rolling period. Win rate is wins divided by wins plus losses. Open deals are excluded. Current assignees receive deal credit. The employee who completed the follow-up receives activity credit. Scores use CRM records, not collected revenue. AgentsOS calls are counted across the workspace because the shared calling number does not identify a salesperson.
 4. Select a loss reason before marking a deal lost. The competitor field is optional. Historical losses without reasons appear as Unrecorded.
@@ -16,7 +16,7 @@ Optional, owner only. Use a dedicated read-only ERPNext API user with access to 
 
 ```dotenv
 WACRM_ERP_ACCOUNT_ID=replace-with-wacrm-account-uuid
-WACRM_ERP_URL=https://erp.neway.asia
+WACRM_ERP_URL=https://erp.example.com
 WACRM_ERP_COMPANY="replace with exact ERPNext company"
 WACRM_ERP_KEY=replace-locally
 WACRM_ERP_SECRET=replace-locally

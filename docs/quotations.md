@@ -1,4 +1,4 @@
-# Neway quotations
+# Workspace quotations
 
 ## Sales workflow
 
@@ -20,7 +20,7 @@ The discount applies uniformly to the quote. Round each unit price to paise befo
 
 ## Owner
 
-Use **Quotations and approvals → Needs attention** in the CRM. Port 3001 links to this page and reports pre-tax discounts on the latest issued revision per deal in the selected period. Sign in to the CRM separately if needed. Only the workspace owner can approve or reject. A rejection requires a reason. A fresh request on the deal creates a new revision. ERPNext assigns a new number. Issuing a revision does not cancel the previous ERPNext document. Handle superseded documents in ERPNext.
+Use **Quotations and approvals → Needs attention**. The daily report links to this page and reports pre-tax discounts on the latest issued revision per deal for the selected period.
 
 ## Configure on a test site first
 
@@ -30,7 +30,7 @@ Set the following on the factory server in .env.local. Replace all examples. The
 
 ```dotenv
 WACRM_ERP_ACCOUNT_ID=your-workspace-uuid
-WACRM_ERP_URL=https://erp.neway.asia
+WACRM_ERP_URL=https://erp.example.com
 WACRM_ERP_COMPANY="exact ERPNext company"
 WACRM_ERP_PRICE_LIST="General Selling"
 WACRM_QUOTE_KEY=server-only-key

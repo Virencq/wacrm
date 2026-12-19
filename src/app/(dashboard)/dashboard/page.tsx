@@ -162,7 +162,16 @@ function OverviewDashboard() {
         onRangeChange={handleRangeChange}
       />
 
-      {profile?.account_role === 'owner' && <Link className="inline-block text-sm font-medium underline" href="/quotations">Quotations and approvals</Link>}
+      {canEditSettings && (
+        <nav className="flex flex-wrap gap-3 text-sm font-medium" aria-label="Sales reports">
+          <a className="underline underline-offset-4" href={`/dashboard/brief?days=${range}`}>
+            {profile?.account_role === 'owner' ? 'Daily report & targets' : 'Daily report'}
+          </a>
+          {profile?.account_role === 'owner' && (
+            <Link className="underline underline-offset-4" href="/quotations">Quotations and approvals</Link>
+          )}
+        </nav>
+      )}
       {accountId && canSendMessages && <SalesWorkspace key={accountId} accountId={accountId} manager={canEditSettings} days={range} />}
 
       {failure || (data && needsSetup(data.setup) ? (

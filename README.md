@@ -12,7 +12,7 @@ It is built with Next.js, React, TypeScript and Supabase. The application can ru
 - **Broadcasts** — send Meta-approved WhatsApp templates and track delivery.
 - **Automations** — visual workflows triggered by messages, contacts, keywords and schedules.
 - **AI assistance** — draft replies, optional auto-replies, human handoff and a searchable knowledge base.
-- **Team access** — account-scoped workspaces with owner, admin, agent and viewer roles.
+- **Team access** — one login, an Owner dashboard and an Agent workspace. Existing Admin and Viewer memberships keep their permissions. New invitations are for Agents.
 - **Public API** — scoped API keys for integrations and automation.
 - **MCP server** — connect supported AI clients through the Model Context Protocol.
 - **Sales command centre** — owner-wide and employee-specific follow-up queues, assignments and recorded activity.
@@ -66,11 +66,11 @@ Use **My leads → Quote** to start from a deal or **Quotes → General price li
 
 ## Factory sales monitoring
 
-For Neway subdomains follow the [Cloudflare Tunnel setup](docs/cloudflare.md).
+For remote access follow the [single-host Cloudflare setup](docs/cloudflare.md).
 
-On the Windows factory server, run `.\scripts\Start-Windows.ps1` once to start both dashboards. Sign in at http://127.0.0.1:3000 and open http://127.0.0.1:3001 in the same browser. Give employees only the [configured HTTPS dashboard URL](docs/windows-setup.md).
+On Windows, follow the [upgrade and startup steps](docs/windows-setup.md). Sign in at http://localhost:3000/dashboard. Owners open **Daily report & targets** from the dashboard.
 
-For separate development servers, sign in to the CRM at http://localhost:3000 as a workspace owner or admin. In a second terminal run `npm run admin` and open http://localhost:3001 in the same browser. Use the same hostname on both ports so the Supabase session is available. The monitor binds only to IPv4 loopback and exits if the port is occupied. Keep it private.
+Only one WACRM server is needed. Before switching, stop the previous launcher and any separately started monitoring process. Existing accounts and sales data are unchanged.
 
 Employees sign in on port 3000 and land on **My leads**. Only their assigned open deals appear. Migration 066 is required. Due follow-ups come first, then later today (IST), unscheduled leads and future appointments. Hot leads take priority within each of the first three groups. Future appointments stay chronological.
 

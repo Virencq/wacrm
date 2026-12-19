@@ -66,7 +66,7 @@ The project reference is the subdomain in the Supabase project URL. The CLI will
 
     .\scripts\Start-Windows.ps1
 
-Run this only on the factory server. It builds the production app if needed and starts both loopback listeners. Sign in at http://127.0.0.1:3000 as an owner or admin, then open http://127.0.0.1:3001 in the same browser. Port 3001 is reserved. Do not run `npm run admin` separately.
+Run this on the server only. WACRM starts a single loopback CRM listener. Sign in at http://localhost:3000/dashboard. Open **Daily report & targets** as owner or **My leads** as agent. Remote access to the detailed report requires [Cloudflare Access](cloudflare.md).
 
 For employee PCs on the factory network, reserve the server's private IP in the router. Either use the HTTPS proxy in section 5 or enable the built-in HTTPS listener by setting these values in `.env.local` on the server (replace examples).
 
@@ -84,7 +84,7 @@ Give each employee only the printed HTTPS dashboard URL and their own login. Ver
     .\scripts\Start-Windows.ps1 -Port 3100
     .\scripts\Start-Windows.ps1 -Build
 
-Keep the PowerShell window open. Press Ctrl+C to stop both services or run `.\scripts\Stop-Windows.ps1` in another terminal with the same CRM port. For a scheduled launch, stop the scheduled task first to prevent automatic restart. When upgrading from the single-server launcher, close its window and any standalone admin process before starting the new version.
+Keep PowerShell open. Ctrl+C stops the launcher. Alternatively run .\scripts\Stop-Windows.ps1 in another terminal. For a scheduled launch stop the WACRM scheduled task first. Before upgrading, stop older launchers and standalone monitoring processes. Remove the obsolete monitoring tunnel route. Run .\scripts\Start-Windows.ps1 -Build once after pulling. Future starts can omit -Build.
 
 To install an optional Task Scheduler entry that launches WACRM at the current user's next sign-in:
 

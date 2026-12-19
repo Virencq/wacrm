@@ -47,11 +47,19 @@ const goal = (n, t, format = String) =>
   format(n) +
   (Number(t) > 0 ? ' / ' + format(t) + ' · ' + pct(n, t) : ' · no target');
 
-export async function saveTarget(req, res, db, account) {
+export async function saveTarget(req, db, account, headers = {}) {
+  const reader = req.body?.getReader();
+  if (!reader) return new Response('Missing target', { status: 400, headers });
   let body = '';
-  for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 1024) return res.writeHead(413).end();
+  const decoder = new TextDecoder();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (body.length + value.length > 1024) {
+      await reader.cancel();
+      return new Response('Target too large', { status: 413, headers });
+    }
+    body += decoder.decode(value);
   }
   const form = new URLSearchParams(body);
   const profile = form.get('profile'),
@@ -63,7 +71,7 @@ export async function saveTarget(req, res, db, account) {
     Number(daily) > 10000 ||
     !/^\d{1,13}(\.\d{1,2})?$/.test(inr)
   )
-    return res.writeHead(400).end('Invalid target');
+    return new Response('Invalid target', { status: 400, headers });
   const { error } = await db.from('sales_targets').upsert(
     {
       account_id: account,
@@ -74,22 +82,24 @@ export async function saveTarget(req, res, db, account) {
     { onConflict: 'account_id,profile_id' }
   );
   if (error)
-    return res
-      .writeHead(403)
-      .end('Cannot save target. Check the employee and owner permissions.');
-  res
-    .writeHead(303, {
-      location:
-        '/?days=' +
-        (['1', '7', '30', '90'].includes(form.get('days'))
-          ? form.get('days')
-          : '7'),
-    })
-    .end();
+    return new Response(
+      'Cannot save target. Check employee and owner permissions.',
+      { status: 403, headers }
+    );
+  const days = ['1', '7', '30', '90'].includes(form.get('days'))
+    ? form.get('days')
+    : '7';
+  return new Response(null, {
+    status: 303,
+    headers: {
+      ...headers,
+      Location: '/dashboard/brief?days=' + days + '#team',
+    },
+  });
 }
 
 function targets(reps, days) {
-  return `<details><summary>Set daily targets</summary><p>Use zero to clear a target. Targets repeat each day.</p>${reps.map((r) => `<form class="target" action="/targets" method="post"><strong>${escape(r.name)}</strong><input type="hidden" name="profile" value="${r.id}"><input type="hidden" name="days" value="${days}"><label>Follow-ups <input name="daily" type="number" min="0" max="10000" required value="${Number(r.daily_followups)}"></label><label>Won ₹ <input name="inr" type="number" min="0" step="0.01" required value="${Number(r.daily_won_inr)}"></label><button>Save</button></form>`).join('')}</details>`;
+  return `<details><summary>Set daily targets</summary><p>Use zero to clear a target. Targets repeat each day.</p>${reps.map((r) => `<form class="target" action="/dashboard/brief" method="post"><strong>${escape(r.name)}</strong><input type="hidden" name="profile" value="${r.id}"><input type="hidden" name="days" value="${days}"><label>Follow-ups <input name="daily" type="number" min="0" max="10000" required value="${Number(r.daily_followups)}"></label><label>Won ₹ <input name="inr" type="number" min="0" step="0.01" required value="${Number(r.daily_won_inr)}"></label><button>Save</button></form>`).join('')}</details>`;
 }
 
 function finance(erp, days) {
@@ -134,7 +144,7 @@ export function report(d, days, url, b, owner, erp, quotes) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WACRM · Daily sales brief</title>
 <style>
 *{box-sizing:border-box}body{background:#f3f6f8;color:#182f42;font:15px/1.5 system-ui;max-width:1120px;margin:auto;padding:clamp(14px,4vw,42px)}nav,.target{display:flex;align-items:center;flex-wrap:wrap;gap:12px}nav a:first-child{margin-right:auto;font-weight:bold}nav a,button{padding:7px 10px;border-radius:8px}button,[aria-current]{background:#075e54;color:white;border:0}button,summary{cursor:pointer}a,summary{color:#00685c;font-weight:600}h1{margin-bottom:0;font-size:clamp(26px,5vw,38px)}h2{font-size:20px;margin:26px 0 6px}p{color:#476071;margin:5px 0 12px}div,details,article{background:white;border-radius:12px;border:1px solid #dee7eb}div{overflow:auto;margin:12px 0}table{border-collapse:collapse;text-align:left;width:100%}th,td{padding:12px;white-space:nowrap;border-bottom:1px solid #edf1f5}th{background:#e9f1f2;font-size:13px}section{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}article,details{padding:14px}b{display:block;font-size:28px}.warn{color:#a13c13;background:#fff4ea}.target{padding:12px 0;border-bottom:1px solid #ddd}.target strong{flex:1}input{width:108px;padding:8px;border:1px solid #aaa;border-radius:6px}@media(max-width:650px){section{grid-template-columns:repeat(2,1fr)}nav{gap:3px}.target strong{flex-basis:100%}table,tbody,tr{display:block}thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}tr+tr{border-top:3px solid #e9f1f2}td{display:flex;align-items:baseline;justify-content:space-between;white-space:normal;gap:12px;padding:6px 12px;border:0;overflow-wrap:anywhere;text-align:right}td:before{content:attr(data-label);color:#476071;text-align:left;font-size:13px;min-width:31%}td:first-child{font-weight:650;background:#e9f1f2}td span{min-width:0}} </style>
-<nav><a href="${url}/dashboard">Open WACRM</a>${[1, 7, 30, 90].map((n) => `<a href="/?days=${n}" ${n === days ? 'aria-current="page"' : ''}>${n}d</a>`).join('')}</nav>
+<nav><a href="${url}/dashboard">Back to dashboard</a>${[1, 7, 30, 90].map((n) => `<a href="/dashboard/brief?days=${n}" ${n === days ? 'aria-current="page"' : ''}>${n}d</a>`).join('')}</nav>
 <h1>Daily sales brief</h1><a href="#team">Team</a> · <a href="#results">Results</a>${owner ? '<span> · <a href="#payments">Collections</a></span>' : ''}<p>${stamp(b?.as_of || Date.now())} IST · Refresh for latest figures</p>
 <section>${[
     ['Open deals', d.open],
@@ -162,7 +172,7 @@ ${
             )
           : '<p>No overdue, unassigned or long-unscheduled deals.</p>'
       }
-${b.risk_count > 10 ? '<p>Showing the first 10. Open WACRM for the full queue.</p>' : ''}
+${b.risk_count > 10 ? '<p>Showing the first 10. Back to dashboard for the full queue.</p>' : ''}
 <h2 id="team">Today · actual / target</h2><p>Completed follow-ups and INR value of deals won since midnight IST.</p>
 ${
   reps.length
@@ -207,17 +217,6 @@ ${
       )
     : ''
 }
-<details><summary>All team members</summary>${table(
-    ['Member', 'Open', 'Due', 'Unscheduled', 'Completed', 'Won'],
-    d.team.map((m) => [
-      m.name,
-      m.open,
-      m.due,
-      m.unscheduled,
-      m.completed,
-      m.won,
-    ])
-  )}</details>
 ${
   ready && b.losses.length
     ? '<h2>Lost deals · top 10 reasons and competitors</h2>' +

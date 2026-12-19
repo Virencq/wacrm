@@ -1,7 +1,7 @@
 # Factory CRM production acceptance
 
 ## Deployment
-- Platform administration listens on port 3001; preserve existing CRM port. Verify port availability, enforce server-side administrator authorization and prevent administrative routes from being exposed through the employee application. A separate port alone is not a security boundary.
+- Verify the single CRM server on 3000. Test the Owner and Agent dashboards, blocked direct report access for agents, owner-only target changes and Cloudflare identity matching on the remote report.
 - Preserve current PostgreSQL data, migrations, authentication and RLS. Audit Supabase dependencies before replacing any component; require migration rehearsal, backup and rollback.
 
 ## Owner and employees

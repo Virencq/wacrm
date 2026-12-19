@@ -1,35 +1,22 @@
-# Neway factory tunnel
+# One CRM hostname
 
-Run the services on the factory server only. Employees bookmark https://crm.neway.asia/dashboard and use individual accounts. The monitoring page at https://admin-crm.neway.asia/ has a separate session. No shared parent-domain cookie is needed.
+Everyone signs in at the same HTTPS dashboard. WACRM uses the signed-in workspace role to select the view. The detailed report reuses this session and checks an additional Cloudflare Access identity remotely.
 
-For a sales-only rollout, publish only the port 3000 route and omit both WACRM_ACCESS settings. Port 3001 remains available locally. Add the owner route only after configuring Access and restarting WACRM. Remote monitoring requires the WACRM owner role even if an administrator passes Access. Local monitoring still allows owners and admins.
+## Replace the old routes
 
-1. In Cloudflare Zero Trust, create a self-hosted Access application covering all paths of admin-crm.neway.asia. Allow only the owner's exact WACRM email. Use MFA at the identity provider. Copy the application audience (AUD) and the team slug from the team domain. Do this before publishing the admin route.
-2. Create a dedicated remotely managed Cloudflare Tunnel. Use the following published application routes. Preserve the incoming Host header. Require HTTPS at the edge and bypass caching for both hosts. Keep the normal WACRM login on the sales host. Do not block authenticated API integrations and Meta callbacks with a blanket Access rule on the sales host.
-
-| Host | Origin |
-|---|---|
-| crm.neway.asia | http://127.0.0.1:3000 |
-| admin-crm.neway.asia | http://127.0.0.1:3001 |
-
-3. Install cloudflared supporting --token-file on the server PATH. Store only the tunnel token in a plain UTF-8 file outside the checkout, readable only by the launcher account and administrators. Never paste the token into chat or commit it. If an existing Windows service runs this tunnel, omit WACRM_TUNNEL_TOKEN_FILE to avoid a duplicate process.
-4. Remove WACRM_LAN_IP from .env.local and configure the following. Replace both placeholders.
+1. In Cloudflare Access, configure a self-hosted application for the exact path `crm.example.com/dashboard/brief` on your CRM hostname. Cover the trailing slash variant as well. Allow the owner's exact WACRM email and require MFA at the identity provider. Keep integrations and WhatsApp callbacks outside that path.
+2. Use a single published tunnel route from the CRM hostname to `http://127.0.0.1:3000`. Preserve Host and the Access assertion. Enforce HTTPS and bypass caching. Remove the previous standalone monitoring route and obsolete DNS record. Never repoint the old hostname to the CRM. Do not forward router ports.
+3. Replace the examples in the server's private .env.local. Copy the application audience and team slug from Access. Rebuild after changing the public URL.
 
 ```dotenv
-NEXT_PUBLIC_SITE_URL=https://crm.neway.asia
+NEXT_PUBLIC_SITE_URL=https://crm.example.com
 WACRM_ACCESS_TEAM=your-team-slug
 WACRM_ACCESS_AUD=your-application-audience
-WACRM_TUNNEL_TOKEN_FILE=C:/WACRM-secrets/tunnel.txt
 ```
 
-5. Configure the sales site URL and required HTTPS callback URLs in Supabase Auth. Stop the old launcher. From the repository root run the following in PowerShell.
+If the report is only used on the server, leave the Access settings unset. Remote requests to the report will be denied. The normal owner dashboard still uses the CRM session. Cloudflare Access may prompt the owner separately for verification.
 
-```powershell
-git pull --ff-only
-npm ci
-.\scripts\Start-Windows.ps1 -Build
-```
+4. Run one connector for this tunnel. If a Windows service already runs it, leave WACRM_TUNNEL_TOKEN_FILE unset. Otherwise install cloudflared with token-file support and set WACRM_TUNNEL_TOKEN_FILE to a protected file outside the repository containing only the tunnel token. Leave WACRM_LAN_IP unset for tunnel-only deployment.
+5. Run `node --env-file=.env.local scripts/check-factory.mjs --public` to check unauthenticated redirects. Then sign in as an agent, confirm the report is denied, and check the owner report and target update in a separate owner session. Verify your existing AgentOS tunnel is unchanged.
 
-6. In another terminal run `node --env-file=.env.local scripts/check-factory.mjs` for local checks. Add `--public` to check both configured hostnames from the server. These unsigned checks cannot verify an authenticated session. Test from a sales PC. Verify login and assigned work, then confirm Cloudflare blocks the employee on the admin site. From a separate owner browser, complete Access and enter the WACRM password for the same email. Verify counts and sign out. The remote monitor checks the signed Access token and WACRM role on each report request. Local monitoring still uses the local CRM session. Do not expose either origin port on the router.
-
-To disable public access remove the published routes and stop any separate tunnel service. Remove the tunnel settings and restart locally. The optional Windows task starts at sign-in.
+To disable external access, remove only this CRM route. Keep local sign-in available at http://localhost:3000/dashboard.
