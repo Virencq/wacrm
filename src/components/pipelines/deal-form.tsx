@@ -459,8 +459,12 @@ export function DealForm({
               )}
               <Label htmlFor="sales-due">Follow-up · local time</Label>
               <Input id="sales-due" type="datetime-local" value={followUp} onChange={e=>setFollowUp(e.target.value)} />
-              {signedInRunLink(deal?.agentsos_link) && (
-                <a className="text-sm underline" href={signedInRunLink(deal?.agentsos_link)!} target="_blank" rel="noopener noreferrer">Open recording and transcript in AgentsOS</a>
+              {deal && signedInRunLink(deal.agentsos_link) && (
+                <div className="flex flex-wrap gap-3">
+                  <a className="text-sm underline" href={`/api/agentos/media?deal=${encodeURIComponent(deal.id)}&artifact=recording`} target="_blank" rel="noopener noreferrer">Play call recording</a>
+                  <a className="text-sm underline" href={`/api/agentos/media?deal=${encodeURIComponent(deal.id)}&artifact=transcript`} target="_blank" rel="noopener noreferrer">Read call transcript</a>
+                  {canEditSettings && <a className="text-sm underline" href={signedInRunLink(deal.agentsos_link)!} target="_blank" rel="noopener noreferrer">Open in AgentOS</a>}
+                </div>
               )}
               <Label className="text-muted-foreground">{t("notes")}</Label>
               <Textarea
@@ -591,3 +595,4 @@ export function DealForm({
     </Sheet>
   );
 }
+
