@@ -135,14 +135,16 @@ export function SalesWorkspace({
   manager,
   name,
   days,
+  initialFilter = 'all',
 }: {
   accountId: string;
   manager: boolean;
   name?: string | null;
   days: number;
+  initialFilter?: Filter;
 }) {
   const supabase = createClient();
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<Filter>(initialFilter);
   const [offset, setOffset] = useState(0);
   const [teamUnavailable, setTeamUnavailable] = useState(false);
   const [personal, setPersonal] = useState<PersonalQueue | null>(null);
@@ -723,4 +725,5 @@ export function SalesWorkspace({
     </section>
   );
 }
+
 

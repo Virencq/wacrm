@@ -1,5 +1,7 @@
 # WACRM
 
+[![CI](https://github.com/Virencq/wacrm/actions/workflows/ci.yml/badge.svg)](https://github.com/Virencq/wacrm/actions/workflows/ci.yml)
+
 WACRM is a WhatsApp CRM for managing customer conversations, contacts, sales pipelines, broadcasts, automations and AI-assisted replies.
 
 It is built with Next.js, React, TypeScript and Supabase. The application can run natively on Windows; Supabase Cloud provides the database and backend services.
@@ -38,7 +40,7 @@ npm ci
 
 Edit `.env.local` and configure the Supabase URL, public key, service-role key, encryption key and Meta App Secret. Do not commit this file or expose server-side secrets to browser code.
 
-Apply the Supabase migrations (including 061 through 071 for AgentsOS and the sales command centre) **before** starting the updated application:
+Apply the Supabase migrations (including 061 through 073 for AgentsOS and the sales command centre) **before** starting the updated application:
 
 ```powershell
 npx supabase login

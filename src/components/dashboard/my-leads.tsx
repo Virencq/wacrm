@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { SalesActivity } from './owner-performance';
 import { ChevronDown, RefreshCw, PhoneOff, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -46,6 +48,24 @@ export type PersonalQueue = {
   queue_total: number;
   queue: Lead[];
 } & Record<Exclude<LeadFilter, 'all'>, number>;
+
+function ChatButton({ id }: { id: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  async function open() {
+    setBusy(true);
+    try {
+      const { data, error } = await createClient().rpc('open_sales_chat', { p_deal: id });
+      if (error || !data) throw new Error();
+      router.push('/inbox?c=' + encodeURIComponent(data as string));
+    } catch {
+      toast.error('Chat unavailable. Check the assignment with the owner.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Button size="sm" variant="outline" disabled={busy} onClick={() => void open()}>WhatsApp</Button>;
+}
 
 function Temperature({ lead, refresh }: { lead: Lead; refresh: () => void }) {
   const [saving, setSaving] = useState(false);
@@ -124,6 +144,7 @@ export function MyLeads({
   const list = data?.queue ?? [];
   return (
     <div className="mx-auto max-w-5xl space-y-5">
+      <SalesActivity personal />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">My leads</h1>
@@ -138,12 +159,7 @@ export function MyLeads({
           <Link href="/quotations" className="text-sm underline">
             Quotes
           </Link>
-          <Link
-            href="/pipelines"
-            className="text-foreground text-sm font-medium underline"
-          >
-            Pipeline
-          </Link>
+
           <Button
             variant="outline"
             size="sm"
@@ -318,6 +334,8 @@ export function MyLeads({
                         {time ?? 'No follow-up scheduled'}
                       </p>
                       <div className="flex flex-wrap gap-2 md:justify-end">
+                        <ChatButton id={item.id} />
+                        {item.phone && !item.phone_opted_out_at && <Button size="sm" variant="outline" render={<a href={'tel:' + item.phone.replace(/[^+0-9]/g, '')} />}>Call</Button>}
                         {time && (
                           <Button
                             size="sm"

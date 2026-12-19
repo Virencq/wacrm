@@ -1,5 +1,7 @@
 'use client'
 
+import { SalesActivity } from '@/components/dashboard/owner-performance'
+
 import Link from 'next/link'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -174,6 +176,7 @@ function OverviewDashboard() {
         </nav>
       )}
       {accountId && profile?.account_role === 'owner' && <CompanyProtection key={accountId} accountId={accountId} />}
+      {canEditSettings && <SalesActivity />}
       {accountId && canSendMessages && <SalesWorkspace key={accountId} accountId={accountId} manager={canEditSettings} days={range} />}
 
       {failure || (data && needsSetup(data.setup) ? (
