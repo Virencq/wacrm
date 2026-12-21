@@ -179,18 +179,18 @@ export function MyLeads({
         <p role="status">Loading your leads…</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Work summary">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-y py-3" aria-label="Work summary">
             {([
               ['Open leads', data.open, 'all'],
               ['Due / overdue', data.due, 'due'],
               ['Later today', data.today, 'today'],
               ['Completed today', data.completed, null],
             ] as const).map(([label, count, key]) => (
-              <div key={label} className="rounded-lg border bg-card p-3">
-                <p className="text-xs text-muted-foreground">{label}</p>
+              <div key={label} className="flex items-baseline gap-2">
+                <p className="text-sm text-muted-foreground">{label}</p>
                 {key ? (
-                  <button type="button" className={`text-xl font-semibold tabular-nums hover:underline ${key === 'due' && count ? 'text-destructive' : ''}`} onClick={() => choose(key)} aria-label={`${label}: ${count}`}>{count}</button>
-                ) : <p className="text-xl font-semibold tabular-nums">{count}</p>}
+                  <button type="button" className={`text-lg font-semibold tabular-nums hover:underline ${key === 'due' && count ? 'text-destructive' : ''}`} onClick={() => choose(key)} aria-label={`${label}: ${count}`}>{count}</button>
+                ) : <p className="text-lg font-semibold tabular-nums">{count}</p>}
               </div>
             ))}
           </div>
@@ -258,7 +258,7 @@ export function MyLeads({
                 return (
                   <li
                     key={item.id}
-                    className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center"
+                    className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,auto)] lg:items-start"
                   >
                     <div className="min-w-0 space-y-1.5">
                       {index === 0 && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary text-xs font-medium">Next recommended lead</p>}
@@ -311,8 +311,8 @@ export function MyLeads({
                         )
                       )}
                       {item.enquiry_notes && (
-                        <details className="group rounded-md bg-muted/40 px-3 py-2 text-sm">
-                          <summary className="cursor-pointer font-medium">Enquiry notes</summary>
+                        <details className="group max-w-2xl text-sm">
+                          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Enquiry notes</summary>
                           <p className="mt-1 line-clamp-2 text-muted-foreground group-open:hidden">{item.enquiry_notes}</p>
                           <p className="mt-2 whitespace-pre-wrap break-words">{item.enquiry_notes}</p>
                         </details>
@@ -333,9 +333,9 @@ export function MyLeads({
                         </a>
                       )}
                     </div>
-                    <div className="space-y-2 md:text-right">
+                    <div className="min-w-0 space-y-2 lg:justify-self-end">
                       <p
-                        className={`text-sm font-medium ${item.bucket === 0 ? 'rounded-md bg-rose-50 px-2 py-1 text-rose-800 dark:bg-rose-950 dark:text-rose-200' : 'text-muted-foreground'}`}
+                        className={`text-sm font-medium ${item.bucket === 0 ? 'text-rose-700 dark:text-rose-300' : 'text-muted-foreground'}`}
                       >
                         {item.bucket === 0
                           ? (overdue ? 'Overdue · ' : 'Due now · ')
@@ -344,18 +344,18 @@ export function MyLeads({
                             : ''}
                         {time ?? 'No follow-up scheduled'}
                       </p>
-                      <div className="flex flex-wrap gap-2 md:justify-end">
+                      <div className="flex flex-wrap items-center gap-2">
                         {item.phone && !item.phone_opted_out_at && <Button size="sm" variant="outline" render={<a href={'tel:' + item.phone.replace(/[^+0-9]/g, '')} />}>Call</Button>}
                         <ChatButton id={item.id} />
                         <Button size="sm" onClick={() => action(item, time ? 'complete' : 'reschedule')}>
                           {time ? 'Record outcome' : 'Schedule follow-up'}
                         </Button>
-                        <details className="relative self-center">
+                        <details className="relative">
                           <summary aria-label="More lead actions" className="list-none cursor-pointer rounded-md border p-2 hover:bg-muted"><Ellipsis className="size-4" /></summary>
-                          <div className="mt-2 flex flex-wrap justify-end gap-2 rounded-md border bg-background p-2">
-                            {time && <Button size="sm" variant="ghost" onClick={() => action(item, 'reschedule')}>Reschedule</Button>}
-                            <Button size="sm" variant="ghost" onClick={() => edit(item)}>Deal details</Button>
-                            <Link className="self-center px-2 text-sm underline" href={'/quotations?deal=' + item.id}>Quotation</Link>
+                          <div className="absolute right-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg">
+                            {time && <Button size="sm" variant="ghost" className="justify-start" onClick={() => action(item, 'reschedule')}>Reschedule</Button>}
+                            <Button size="sm" variant="ghost" className="justify-start" onClick={() => edit(item)}>Deal details</Button>
+                            <Link className="rounded-md px-3 py-2 text-sm hover:bg-muted" href={'/quotations?deal=' + item.id}>Quotation</Link>
                           </div>
                         </details>
                       </div>
