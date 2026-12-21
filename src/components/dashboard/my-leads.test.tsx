@@ -65,6 +65,8 @@ describe('employee lead queue', () => {
     ])
       expect(html).toContain(label);
     expect(html).not.toContain('Employee accountability');
+    expect(html).toContain('>Call</button>');
+    expect(html).not.toContain('href="tel:');
   });
   it('suppresses opted-out numbers and only schedules unscheduled leads', () => {
     const html = render([
@@ -77,6 +79,7 @@ describe('employee lead queue', () => {
     ]);
     expect(html).toContain('Do not call');
     expect(html).not.toContain('12345678');
+    expect(html).not.toContain('>Call</button>');
     expect(html).toContain('Schedule follow-up');
     expect(html).not.toContain('Record outcome');
   });

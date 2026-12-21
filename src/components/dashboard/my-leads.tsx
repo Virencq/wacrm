@@ -8,6 +8,7 @@ import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { signedInRunLink } from '@/lib/sales/run-link';
+import { buildAndroidDialIntent, isAndroidPhone } from '@/lib/sales/android-dialer';
 import { createClient } from '@/lib/supabase/client';
 
 const tabs = {
@@ -49,6 +50,26 @@ export type PersonalQueue = {
   queue_total: number;
   queue: Lead[];
 } & Record<Exclude<LeadFilter, 'all'>, number>;
+
+function CallButton({ phone }: { phone: string }) {
+  function call() {
+    if (isAndroidPhone(navigator.userAgent)) {
+      const intent = buildAndroidDialIntent(phone);
+      if (!intent) {
+        toast.error('An Indian number with country code +91 is required for the Android dialer.');
+        return;
+      }
+      toast.info('Opening WACRM dialer. Install or update the APK if it does not open.');
+      // Keep this synchronous in the original click gesture; Chrome blocks
+      // delayed external-app launches. No fallback to the SIM dialer on Android.
+      window.location.href = intent;
+      return;
+    }
+    // Preserve the existing desktop/iOS behavior.
+    window.location.href = 'tel:' + phone.replace(/[^+0-9]/g, '');
+  }
+  return <Button size="sm" variant="outline" onClick={call}>Call</Button>;
+}
 
 function ChatButton({ id }: { id: string }) {
   const router = useRouter();
@@ -315,7 +336,7 @@ export function MyLeads({
                         {time ? 'Record outcome' : 'Schedule follow-up'}
                       </Button>
                       <div className="flex flex-wrap items-center gap-2">
-                        {item.phone && !item.phone_opted_out_at && <Button size="sm" variant="outline" render={<a href={'tel:' + item.phone.replace(/[^+0-9]/g, '')} />}>Call</Button>}
+                        {item.phone && !item.phone_opted_out_at && <CallButton phone={item.phone} />}
                         <ChatButton id={item.id} />
                         <details className="relative">
                           <summary aria-label="More lead actions" className="list-none cursor-pointer rounded-md border p-2 hover:bg-muted"><Ellipsis className="size-4" /></summary>
