@@ -40,6 +40,7 @@ function render(queue: Lead[]) {
       error={false}
       offset={0}
       pageSize={25}
+      version={0}
       choose={vi.fn()}
       refresh={vi.fn()}
       edit={vi.fn()}
