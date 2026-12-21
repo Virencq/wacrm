@@ -256,84 +256,42 @@ export function MyLeads({
                     })
                   : null;
                 return (
-                  <li
-                    key={item.id}
-                    className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,auto)] lg:items-start"
-                  >
-                    <div className="min-w-0 space-y-1.5">
+                  <li key={item.id} className="grid gap-3 p-4 sm:p-5 lg:grid-cols-[minmax(10rem,1fr)_minmax(12rem,1.4fr)_minmax(8rem,0.7fr)_minmax(11rem,auto)] lg:items-start">
+                    <div className="min-w-0 space-y-1">
                       {index === 0 && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary text-xs font-medium">Next recommended lead</p>}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          className="text-left font-semibold break-words hover:underline"
-                          onClick={() => edit(item)}
-                        >
-                          {item.contact_name || item.company || item.title}
-                        </button>
-                        <Temperature lead={item} refresh={refresh} />
-                      </div>
-                      <p className="text-muted-foreground text-sm break-words">
-                        {[
-                          item.contact_name ? item.company : null,
-                          item.title,
-                          item.stage,
-                        ]
-                          .filter((value, index, values) => !!value && values.indexOf(value) === index && value !== (item.contact_name || item.company || item.title))
-                          .join(' · ')}
-                      </p>
+                      <button type="button" className="text-left font-semibold break-words hover:underline" onClick={() => edit(item)}>
+                        {item.contact_name || item.company || item.phone || item.title}
+                      </button>
+                      {item.contact_name && item.company && <p className="text-muted-foreground text-sm">{item.company}</p>}
                       {item.phone_opted_out_at ? (
-                        <p className="flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-sm font-medium text-rose-800">
-                          <PhoneOff className="size-4" />
-                          Do not call · opted out
-                        </p>
-                      ) : (
-                        item.phone && (
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-2 text-sm tabular-nums hover:underline"
-                            aria-label={`Copy ${item.phone}`}
-                            onClick={async () => {
-                              try {
-                                await navigator.clipboard.writeText(
-                                  item.phone!
-                                );
-                                toast.success('Phone number copied');
-                              } catch {
-                                toast.error(
-                                  'Select and copy the number manually.'
-                                );
-                              }
-                            }}
-                          >
-                            {item.phone}
-                            <Copy className="size-3.5" />
-                          </button>
-                        )
-                      )}
-                      {item.enquiry_notes && (
-                        <details className="group max-w-2xl text-sm">
-                          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Enquiry notes</summary>
-                          <p className="mt-1 line-clamp-2 text-muted-foreground group-open:hidden">{item.enquiry_notes}</p>
-                          <p className="mt-2 whitespace-pre-wrap break-words">{item.enquiry_notes}</p>
-                        </details>
-                      )}
-                      {item.last_note && (
-                        <p className="text-muted-foreground line-clamp-2 text-sm break-words">
-                          Last note · {item.last_note}
-                        </p>
-                      )}
-                      {call && (
-                        <a
-                          className="text-primary block text-xs underline"
-                          href={call}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Last AgentsOS call
-                        </a>
-                      )}
+                        <p className="flex items-center gap-1 text-sm text-destructive"><PhoneOff className="size-4" /> Do not call · opted out</p>
+                      ) : item.phone && (item.contact_name || item.company) ? (
+                        <button type="button" className="inline-flex items-center gap-2 text-sm tabular-nums hover:underline"
+                          aria-label={`Copy ${item.phone}`}
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(item.phone!);
+                              toast.success('Phone number copied');
+                            } catch {
+                              toast.error('Select and copy the number manually.');
+                            }
+                          }}>
+                          {item.phone} <Copy className="size-3.5" />
+                        </button>
+                      ) : null}
                     </div>
-                    <div className="min-w-0 space-y-2 lg:justify-self-end">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-xs text-muted-foreground lg:hidden">Requirement</p>
+                      <p className="text-sm font-medium break-words">{item.title === (item.contact_name || item.company || item.phone) ? 'Enquiry' : item.title}</p>
+                      {item.stage && <p className="text-xs text-muted-foreground">{item.stage}</p>}
+                      {item.enquiry_notes && <details className="group text-sm">
+                        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Enquiry notes</summary>
+                        <p className="mt-1 whitespace-pre-wrap break-words">{item.enquiry_notes}</p>
+                      </details>}
+                      {item.last_note && <p className="text-muted-foreground line-clamp-2 text-sm break-words">Last note · {item.last_note}</p>}
+                      {call && <a className="text-primary block text-xs underline" href={call} target="_blank" rel="noopener noreferrer">Last AgentsOS call</a>}
+                    </div>
+                    <div className="space-y-2">
                       <p
                         className={`text-sm font-medium ${item.bucket === 0 ? 'text-rose-700 dark:text-rose-300' : 'text-muted-foreground'}`}
                       >
@@ -344,12 +302,16 @@ export function MyLeads({
                             : ''}
                         {time ?? 'No follow-up scheduled'}
                       </p>
+                      
+                      <Temperature lead={item} refresh={refresh} />
+                    </div>
+                    <div className="space-y-2">
+                      <Button size="sm" onClick={() => action(item, time ? 'complete' : 'reschedule')}>
+                        {time ? 'Record outcome' : 'Schedule follow-up'}
+                      </Button>
                       <div className="flex flex-wrap items-center gap-2">
                         {item.phone && !item.phone_opted_out_at && <Button size="sm" variant="outline" render={<a href={'tel:' + item.phone.replace(/[^+0-9]/g, '')} />}>Call</Button>}
                         <ChatButton id={item.id} />
-                        <Button size="sm" onClick={() => action(item, time ? 'complete' : 'reschedule')}>
-                          {time ? 'Record outcome' : 'Schedule follow-up'}
-                        </Button>
                         <details className="relative">
                           <summary aria-label="More lead actions" className="list-none cursor-pointer rounded-md border p-2 hover:bg-muted"><Ellipsis className="size-4" /></summary>
                           <div className="absolute right-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg">
