@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -136,14 +137,17 @@ export function SalesWorkspace({
   name,
   days,
   initialFilter = 'all',
+  heading,
 }: {
   accountId: string;
   manager: boolean;
   name?: string | null;
   days: number;
   initialFilter?: Filter;
+  heading?: string;
 }) {
   const supabase = createClient();
+  const router = useRouter();
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [offset, setOffset] = useState(0);
   const [teamUnavailable, setTeamUnavailable] = useState(false);
@@ -157,6 +161,7 @@ export function SalesWorkspace({
     kind: 'complete' | 'reschedule';
   } | null>(null);
   const [note, setNote] = useState('');
+  const [outcome, setOutcome] = useState('');
   const [next, setNext] = useState('');
   const [saving, setSaving] = useState(false);
   const [edit, setEdit] = useState<{
@@ -190,12 +195,25 @@ export function SalesWorkspace({
         });
       }
       if (!active) return;
-      setBusy(false);
       setError(!!err || !value);
       if (!manager && !err && value) {
-        if (offset > 0 && !value.queue.length) setOffset(0);
-        else setPersonal(value as PersonalQueue);
+        if (offset > 0 && !value.queue.length) { setOffset(0); return; }
+        else {
+          const personalQueue = value as PersonalQueue;
+          // Existing deal RLS still governs every supplementary enquiry read.
+          const ids = personalQueue.queue.map((lead) => lead.id);
+          if (ids.length) {
+            const notes = await supabase.from('deals').select('id,notes').eq('account_id', accountId).in('id', ids);
+            if (!active) return;
+            if (!notes.error) {
+              const byId = new Map<string, string | null>(notes.data?.map((row) => [row.id, typeof row.notes === 'string' ? row.notes : null]));
+              personalQueue.queue = personalQueue.queue.map((lead) => ({ ...lead, enquiry_notes: byId.get(lead.id) ?? null }));
+            }
+          }
+          if (active) setPersonal(personalQueue);
+        }
       }
+      if (active) setBusy(false);
     }
     void load().catch(() => {
       if (active) {
@@ -252,13 +270,15 @@ export function SalesWorkspace({
   function startAction(item: QueueItem, kind: 'complete' | 'reschedule') {
     setAction({ item, kind });
     setNote('');
+    setOutcome('');
     setNext('');
   }
   async function submit() {
-    if (!action || !note.trim() || saving) return;
+    if (!action || !note.trim() || saving || (!manager && !outcome)) return;
+    const requiresNext = !manager && ['No answer', 'Interested', 'Quotation requested', 'Negotiation'].includes(outcome);
     const nextDue = next ? new Date(next) : null;
     if (
-      (action.kind === 'reschedule' && !nextDue) ||
+      ((action.kind === 'reschedule' || requiresNext) && !nextDue) ||
       (nextDue &&
         (!Number.isFinite(nextDue.getTime()) ||
           nextDue.getTime() <= Date.now()))
@@ -272,7 +292,7 @@ export function SalesWorkspace({
         p_deal: action.item.id,
         p_expected_due: action.item.follow_up_at,
         p_action: action.kind,
-        p_note: note.trim(),
+        p_note: manager ? note.trim() : outcome + ' · ' + note.trim(),
         p_next_due: nextDue?.toISOString() ?? null,
       });
       if (err) {
@@ -292,9 +312,12 @@ export function SalesWorkspace({
           ? 'Follow-up recorded'
           : 'Follow-up scheduled'
       );
+      const item = action.item;
       setAction(null);
       setOffset(0);
       refresh();
+      if (!manager && outcome === 'Quotation requested') router.push('/quotations?deal=' + encodeURIComponent(item.id));
+      else if (!manager && ['Order confirmed', 'Not interested'].includes(outcome)) void editDeal(item);
     } catch {
       toast.error('Could not record follow-up.');
     } finally {
@@ -322,6 +345,8 @@ export function SalesWorkspace({
           offset={offset}
           page={page}
           pageSize={PAGE_SIZE}
+          version={version}
+          heading={heading}
         />
       ) : (
         <>
@@ -664,7 +689,7 @@ export function SalesWorkspace({
           <DialogHeader>
             <DialogTitle>
               {action?.kind === 'complete'
-                ? 'Complete follow-up'
+                ? (manager ? 'Complete follow-up' : 'Record outcome')
                 : 'Schedule follow-up'}
             </DialogTitle>
             <DialogDescription>
@@ -673,18 +698,29 @@ export function SalesWorkspace({
                 .join(' · ')}
             </DialogDescription>
           </DialogHeader>
+          {!manager && (
+            <label className="grid gap-1 text-sm">
+              Conversation outcome
+              <select value={outcome} onChange={(e) => setOutcome(e.target.value)} className="rounded-md border bg-background p-2">
+                <option value="">Choose outcome</option>
+                {['No answer', 'Interested', 'Quotation requested', 'Negotiation', 'Order confirmed', 'Not interested', 'Other'].map((value) => <option key={value}>{value}</option>)}
+              </select>
+              {outcome === 'Quotation requested' && <span className="text-xs text-muted-foreground">Save the follow-up, then open quotation creation.</span>}
+              {['Order confirmed', 'Not interested'].includes(outcome) && <span className="text-xs text-muted-foreground">Save the outcome, then review the deal status.</span>}
+            </label>
+          )}
           <label className="grid gap-1 text-sm">
-            Outcome / reason
+            Outcome notes / reason
             <Textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              maxLength={3000}
+              maxLength={manager ? 3000 : 2950}
               placeholder="What happened? What is the next step?"
             />
           </label>
           <label className="grid gap-1 text-sm">
             Next follow-up (local time)
-            {action?.kind === 'complete' ? ' · optional' : ''}
+            {action?.kind === 'complete' && (manager || !['No answer', 'Interested', 'Quotation requested', 'Negotiation'].includes(outcome)) ? ' · optional' : ' · required'}
             <Input
               type="datetime-local"
               value={next}
@@ -703,7 +739,8 @@ export function SalesWorkspace({
               disabled={
                 saving ||
                 !note.trim() ||
-                (action?.kind === 'reschedule' && !next)
+                (!manager && !outcome) ||
+                ((action?.kind === 'reschedule' || (!manager && ['No answer', 'Interested', 'Quotation requested', 'Negotiation'].includes(outcome))) && !next)
               }
               onClick={submit}
             >

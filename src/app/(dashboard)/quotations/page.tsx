@@ -193,7 +193,7 @@ function Workspace({ deal }: { deal: string }) {
     <main className="mx-auto max-w-4xl space-y-5 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link className="text-sm underline" href="/dashboard">
-          Back to dashboard
+          Back to work queue
         </Link>
         {deal && (
           <Link href="/quotations" className="text-sm underline">
@@ -417,7 +417,7 @@ function Workspace({ deal }: { deal: string }) {
       </div>
       {data && !data.quotes.length && (
         <p className="text-muted-foreground">
-          No matching requests. Start from a deal in My leads.
+          No matching requests. Select a customer and open Quotation from Today’s work.
         </p>
       )}
       {data?.quotes.map((q) => (

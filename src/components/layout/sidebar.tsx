@@ -12,7 +12,6 @@ import {
   Bot,
   Crown,
   GitBranch,
-  CalendarClock,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -107,7 +106,6 @@ const agentNavItems: NavItem[] = [
   { href: "/dashboard", labelKey: "dashboard", icon: LayoutDashboard },
   { href: "/inbox", labelKey: "inbox", icon: MessageSquare },
   { href: "/contacts", labelKey: "contacts", icon: Users },
-  { href: "/follow-ups", labelKey: "Follow-ups", icon: CalendarClock },
   { href: "/quotations", labelKey: "Quotations", icon: FileText },
 ];
 
@@ -140,6 +138,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const showAccountStrip =
     !profileLoading &&
     !!account?.name &&
+    accountRole !== "agent" &&
     account.name !== profile?.full_name;
 
   // Close the drawer when route changes — users opened it to navigate,
@@ -201,8 +200,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <MessageSquare className="h-4 w-4" />
             </div>
-            <span className="text-sm font-semibold text-foreground">
-              {t("title")}
+            <span className="min-w-0 truncate text-sm font-semibold text-foreground" title={account?.name || undefined}>
+              {accountRole === "agent" ? account?.name || t("title") : t("title")}
             </span>
           </Link>
           <button
@@ -247,7 +246,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                     )}
                   >
                     <item.icon className="h-4 w-4" />
-                    <span className="flex-1">{accountRole === "agent" && item.labelKey === "inbox" ? "WhatsApp" : accountRole === "agent" && item.labelKey === "contacts" ? "My customers" : item.labelKey === "Follow-ups" || item.labelKey === "Quotations" ? item.labelKey : t(item.labelKey as string)}</span>
+                    <span className="flex-1">{accountRole === "agent" && item.labelKey === "dashboard" ? "Today’s work" : accountRole === "agent" && item.labelKey === "inbox" ? "WhatsApp" : accountRole === "agent" && item.labelKey === "contacts" ? "My customers" : item.labelKey === "Follow-ups" || item.labelKey === "Quotations" ? item.labelKey : t(item.labelKey as string)}</span>
                     {item.beta && (
                       <span
                         aria-label={t("beta")}

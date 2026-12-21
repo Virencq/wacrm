@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { SalesActivity } from './owner-performance';
-import { ChevronDown, RefreshCw, PhoneOff, Copy } from 'lucide-react';
+import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { signedInRunLink } from '@/lib/sales/run-link';
@@ -12,7 +12,7 @@ import { createClient } from '@/lib/supabase/client';
 
 const tabs = {
   all: 'All',
-  due: 'Due now',
+  due: 'Due / overdue',
   today: 'Later today',
   unscheduled: 'No date',
   hot: 'Hot',
@@ -39,6 +39,7 @@ export type Lead = {
   agentsos_link: string | null;
   updated_at: string;
   last_note: string | null;
+  enquiry_notes?: string | null;
   lead_temperature: 'hot' | 'warm' | 'cold' | null;
   bucket: number;
 };
@@ -127,6 +128,8 @@ export function MyLeads({
   page,
   name,
   pageSize,
+  version,
+  heading = "Today's work",
 }: {
   data: PersonalQueue | null;
   error: boolean;
@@ -140,14 +143,15 @@ export function MyLeads({
   page: (n: number) => void;
   name?: string | null;
   pageSize: number;
+  version: number;
+  heading?: string;
 }) {
   const list = data?.queue ?? [];
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <SalesActivity personal />
+    <div className="w-full space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">My leads</h1>
+          <h1 className="text-xl font-semibold tracking-tight">{heading}</h1>
           <p className="text-muted-foreground mt-1 text-sm">
             {name ? name + ' · ' : ''}
             {data
@@ -156,10 +160,6 @@ export function MyLeads({
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <Link href="/quotations" className="text-sm underline">
-            Quotes
-          </Link>
-
           <Button
             variant="outline"
             size="sm"
@@ -173,53 +173,53 @@ export function MyLeads({
       </header>
       {error ? (
         <p role="alert">
-          Leads could not load. Refresh or ask your administrator to check
-          migration 066.
+          Your leads could not load. Refresh or contact your administrator.
         </p>
       ) : !data ? (
         <p role="status">Loading your leads…</p>
       ) : (
         <>
-          <div role="group" aria-label="Filter my leads" className="space-y-2">
-            {(
-              [
-                ['all', 'due', 'today', 'unscheduled'],
-                ['hot', 'warm', 'cold', 'unrated'],
-              ] as const
-            ).map((group) => (
-              <div key={group[0]} className="flex flex-wrap gap-1.5">
-                {group.map((k) => (
-                  <button
-                    type="button"
-                    aria-pressed={filter === k}
-                    key={k}
-                    onClick={() => choose(k)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition sm:px-3 sm:text-sm ${filter === k ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}
-                  >
-                    {k in colors && (
-                      <span
-                        aria-hidden
-                        className={`size-2 rounded-full ${k === 'hot' ? 'bg-rose-500' : k === 'warm' ? 'bg-amber-500' : k === 'cold' ? 'bg-sky-500' : 'bg-zinc-400'}`}
-                      />
-                    )}
-                    {tabs[k]}{' '}
-                    <span className="tabular-nums opacity-80">
-                      {k === 'all' ? data.open : data[k]}
-                    </span>
-                  </button>
-                ))}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Work summary">
+            {([
+              ['Open leads', data.open, 'all'],
+              ['Due / overdue', data.due, 'due'],
+              ['Later today', data.today, 'today'],
+              ['Completed today', data.completed, null],
+            ] as const).map(([label, count, key]) => (
+              <div key={label} className="rounded-lg border bg-card p-3">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                {key ? (
+                  <button type="button" className={`text-xl font-semibold tabular-nums hover:underline ${key === 'due' && count ? 'text-destructive' : ''}`} onClick={() => choose(key)} aria-label={`${label}: ${count}`}>{count}</button>
+                ) : <p className="text-xl font-semibold tabular-nums">{count}</p>}
               </div>
             ))}
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">My leads</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <select aria-label="Follow-up filter" value={filter in colors ? '' : filter}
+                onChange={(e) => choose(e.target.value as LeadFilter)}
+                className="rounded-md border bg-background px-3 py-2 text-sm">
+                {filter in colors && <option value="" disabled>Follow-up date</option>}
+                {(['all', 'due', 'today', 'unscheduled'] as const).map(k =>
+                  <option key={k} value={k}>{tabs[k]} ({k === 'all' ? data.open : data[k]})</option>
+                )}
+              </select>
+              <select aria-label="Lead rating filter" value={filter in colors ? filter : ''}
+                onChange={(e) => choose((e.target.value || 'all') as LeadFilter)}
+                className="rounded-md border bg-background px-3 py-2 text-sm">
+                <option value="">Filter by rating</option>
+                {(['hot', 'warm', 'cold', 'unrated'] as const).map(k =>
+                  <option key={k} value={k}>{tabs[k]} ({data[k]})</option>
+                )}
+              </select>
+            </div>
+          </div>
           <div className="text-muted-foreground flex flex-wrap justify-between gap-2 text-xs">
-            <span>Due first · Prioritise hot leads · Times in IST</span>
+            <span>Due first · Hot leads first within each group · IST</span>
             <details>
-              <summary className="cursor-pointer">How to rate leads</summary>
-              <p className="mt-2 max-w-xs leading-5">
-                Hot — ready for a quote or decision. Warm — interested, still
-                comparing. Cold — no current plan. Leave new enquiries unrated
-                until you know.
-              </p>
+              <summary className="cursor-pointer">Lead rating guide</summary>
+              <p className="mt-2 max-w-xs leading-5">Hot — ready for a quote or decision. Warm — interested, still comparing. Cold — no current plan. Leave new enquiries unrated until you know.</p>
             </details>
           </div>
           {busy ? (
@@ -241,8 +241,11 @@ export function MyLeads({
             </div>
           ) : (
             <ol className="divide-border border-border bg-card divide-y rounded-xl border">
-              {list.map((item) => {
+              {list.map((item, index) => {
                 const call = signedInRunLink(item.agentsos_link);
+                const istDay = (ms: number) => new Date(ms + 330 * 60_000).toISOString().slice(0, 10);
+                const dueMs = item.follow_up_at ? Date.parse(item.follow_up_at) : NaN;
+                const overdue = item.bucket === 0 && Number.isFinite(dueMs) && istDay(dueMs) < istDay(Date.now());
                 const time = item.follow_up_at
                   ? new Date(item.follow_up_at).toLocaleString('en-IN', {
                       timeZone: 'Asia/Kolkata',
@@ -255,9 +258,10 @@ export function MyLeads({
                 return (
                   <li
                     key={item.id}
-                    className="grid gap-3 p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"
+                    className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center"
                   >
                     <div className="min-w-0 space-y-1.5">
+                      {index === 0 && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary text-xs font-medium">Next recommended lead</p>}
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
@@ -274,7 +278,7 @@ export function MyLeads({
                           item.title,
                           item.stage,
                         ]
-                          .filter(Boolean)
+                          .filter((value, index, values) => !!value && values.indexOf(value) === index && value !== (item.contact_name || item.company || item.title))
                           .join(' · ')}
                       </p>
                       {item.phone_opted_out_at ? (
@@ -306,6 +310,13 @@ export function MyLeads({
                           </button>
                         )
                       )}
+                      {item.enquiry_notes && (
+                        <details className="group rounded-md bg-muted/40 px-3 py-2 text-sm">
+                          <summary className="cursor-pointer font-medium">Enquiry notes</summary>
+                          <p className="mt-1 line-clamp-2 text-muted-foreground group-open:hidden">{item.enquiry_notes}</p>
+                          <p className="mt-2 whitespace-pre-wrap break-words">{item.enquiry_notes}</p>
+                        </details>
+                      )}
                       {item.last_note && (
                         <p className="text-muted-foreground line-clamp-2 text-sm break-words">
                           Last note · {item.last_note}
@@ -327,43 +338,26 @@ export function MyLeads({
                         className={`text-sm font-medium ${item.bucket === 0 ? 'rounded-md bg-rose-50 px-2 py-1 text-rose-800 dark:bg-rose-950 dark:text-rose-200' : 'text-muted-foreground'}`}
                       >
                         {item.bucket === 0
-                          ? 'Due now · '
+                          ? (overdue ? 'Overdue · ' : 'Due now · ')
                           : item.bucket === 1
                             ? 'Today · '
                             : ''}
                         {time ?? 'No follow-up scheduled'}
                       </p>
                       <div className="flex flex-wrap gap-2 md:justify-end">
-                        <ChatButton id={item.id} />
                         {item.phone && !item.phone_opted_out_at && <Button size="sm" variant="outline" render={<a href={'tel:' + item.phone.replace(/[^+0-9]/g, '')} />}>Call</Button>}
-                        {time && (
-                          <Button
-                            size="sm"
-                            onClick={() => action(item, 'complete')}
-                          >
-                            Record outcome
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant={time ? 'outline' : 'default'}
-                          onClick={() => action(item, 'reschedule')}
-                        >
-                          {time ? 'Reschedule' : 'Schedule follow-up'}
+                        <ChatButton id={item.id} />
+                        <Button size="sm" onClick={() => action(item, time ? 'complete' : 'reschedule')}>
+                          {time ? 'Record outcome' : 'Schedule follow-up'}
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => edit(item)}
-                        >
-                          Deal
-                        </Button>
-                        <Link
-                          className="self-center text-sm underline"
-                          href={'/quotations?deal=' + item.id}
-                        >
-                          Quote
-                        </Link>
+                        <details className="relative self-center">
+                          <summary aria-label="More lead actions" className="list-none cursor-pointer rounded-md border p-2 hover:bg-muted"><Ellipsis className="size-4" /></summary>
+                          <div className="mt-2 flex flex-wrap justify-end gap-2 rounded-md border bg-background p-2">
+                            {time && <Button size="sm" variant="ghost" onClick={() => action(item, 'reschedule')}>Reschedule</Button>}
+                            <Button size="sm" variant="ghost" onClick={() => edit(item)}>Deal details</Button>
+                            <Link className="self-center px-2 text-sm underline" href={'/quotations?deal=' + item.id}>Quotation</Link>
+                          </div>
+                        </details>
                       </div>
                     </div>
                   </li>
@@ -393,6 +387,10 @@ export function MyLeads({
           )}
         </>
       )}
+      <details className="rounded-lg border bg-card p-3">
+        <summary className="cursor-pointer text-sm font-medium">More sales activity</summary>
+        <div className="pt-3"><SalesActivity personal refreshVersion={version} /></div>
+      </details>
     </div>
   );
 }

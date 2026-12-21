@@ -48,7 +48,7 @@ import { useTranslations } from "next-intl";
 export function Header({ onOpenSidebar }: HeaderProps) {
   const t = useTranslations("Header");
   const pathname = usePathname();
-  const { profile, signOut } = useAuth();
+  const { profile, accountRole, signOut } = useAuth();
   const titleKey = getPageTitleKey(pathname);
 
   const initial =
@@ -69,7 +69,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
           <Menu className="h-5 w-5" />
         </button>
         <h1 className="truncate text-base font-semibold text-foreground sm:text-lg">
-          {t(titleKey as string)}
+          {pathname === "/follow-ups" ? "Follow-ups" : pathname === "/quotations" ? "Quotations" : accountRole === "agent" && pathname === "/dashboard" ? "Today’s work" : accountRole === "agent" && pathname === "/contacts" ? "My customers" : accountRole === "agent" && pathname === "/inbox" ? "WhatsApp" : t(titleKey as string)}
         </h1>
       </div>
 

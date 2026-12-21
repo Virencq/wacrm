@@ -17,6 +17,7 @@ export default function FollowUpsPage() {
       manager={false}
       days={1}
       initialFilter="due"
+      heading="Follow-ups"
     />
   );
 }

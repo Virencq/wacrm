@@ -31,13 +31,14 @@ const columns = [
   ["flags", "Flags"],
 ] as const;
 
-export function SalesActivity({ personal = false }: { personal?: boolean }) {
+export function SalesActivity({ personal = false, refreshVersion = 0 }: { personal?: boolean; refreshVersion?: number }) {
   const [rows, setRows] = useState<Activity[] | null>(null);
   const [failed, setFailed] = useState(false);
   const refresh = useCallback(async () => {
     try {
       const { data, error } = await createClient().rpc("sales_daily_activity");
-      if (error || !Array.isArray(data)) throw new Error();
+      if (error) { console.warn("[sales activity] RPC failed:", error.code); throw error; }
+      if (!Array.isArray(data)) throw new Error("Invalid sales activity response");
       setRows(data as Activity[]);
       setFailed(false);
     } catch {
@@ -48,7 +49,7 @@ export function SalesActivity({ personal = false }: { personal?: boolean }) {
     void refresh();
     const timer = setInterval(() => void refresh(), 60000);
     return () => clearInterval(timer);
-  }, [refresh]);
+  }, [refresh, refreshVersion]);
   const visible = personal
     ? columns.filter(([key]) => key !== "flags")
     : columns;
@@ -58,13 +59,13 @@ export function SalesActivity({ personal = false }: { personal?: boolean }) {
         <h2 className="font-semibold">
           {personal ? "My sales activity" : "Team performance"}
         </h2>
-        <Button size="sm" variant="outline" onClick={() => void refresh()}>
+        {!personal && <Button size="sm" variant="outline" onClick={() => void refresh()}>
           Refresh
-        </Button>
+        </Button>}
       </div>
       {failed ? (
         <p role="alert">
-          Activity unavailable. Check the connection and migration 073.
+          {personal ? "Sales activity is temporarily unavailable. Refresh or contact your administrator." : "Activity unavailable. Check the connection and migration 073."}
         </p>
       ) : rows === null ? (
         <p role="status">Loading activity…</p>
@@ -109,12 +110,12 @@ export function SalesActivity({ personal = false }: { personal?: boolean }) {
           </table>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
+      {!personal && <p className="text-xs text-muted-foreground">
         Today uses IST. Calls count completed records linked to the agent’s user
         account. Quotes count issued requests by author. Wins count recorded
         status changes by the agent. Manual calls without attribution are
         excluded.
-      </p>
+      </p>}
     </section>
   );
 }
