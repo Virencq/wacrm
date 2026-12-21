@@ -259,26 +259,31 @@ export function MyLeads({
                   <li key={item.id} className="grid gap-3 p-4 sm:p-5 lg:grid-cols-[minmax(10rem,1fr)_minmax(12rem,1.4fr)_minmax(8rem,0.7fr)_minmax(11rem,auto)] lg:items-start">
                     <div className="min-w-0 space-y-1">
                       {index === 0 && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary text-xs font-medium">Next recommended lead</p>}
-                      <button type="button" className="text-left font-semibold break-words hover:underline" onClick={() => edit(item)}>
-                        {item.contact_name || item.company || item.phone || item.title}
-                      </button>
-                      {item.contact_name && item.company && <p className="text-muted-foreground text-sm">{item.company}</p>}
-                      {item.phone_opted_out_at ? (
-                        <p className="flex items-center gap-1 text-sm text-destructive"><PhoneOff className="size-4" /> Do not call · opted out</p>
-                      ) : item.phone && (item.contact_name || item.company) ? (
-                        <button type="button" className="inline-flex items-center gap-2 text-sm tabular-nums hover:underline"
-                          aria-label={`Copy ${item.phone}`}
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(item.phone!);
-                              toast.success('Phone number copied');
-                            } catch {
-                              toast.error('Select and copy the number manually.');
-                            }
-                          }}>
-                          {item.phone} <Copy className="size-3.5" />
-                        </button>
-                      ) : null}
+                      {(() => {
+                        const name = item.contact_name || item.company || item.phone || item.title;
+                        const digits = (value: string) => value.replace(/[^0-9]/g, '');
+                        const nameIsPhone = !!item.phone && digits(name).length >= 7 && digits(name) === digits(item.phone);
+                        return <>
+                          <button type="button" className="block text-left font-semibold break-words hover:underline" onClick={() => edit(item)}>{name}</button>
+                          {item.contact_name && item.company && item.company !== name && <p className="text-muted-foreground text-sm">{item.company}</p>}
+                          {item.phone_opted_out_at ? (
+                            <p className="flex items-center gap-1 text-sm text-destructive"><PhoneOff className="size-4" /> Do not call · opted out</p>
+                          ) : item.phone && !nameIsPhone ? (
+                            <button type="button" className="inline-flex items-center gap-2 text-sm tabular-nums text-muted-foreground hover:underline"
+                              aria-label={`Copy ${item.phone}`}
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(item.phone!);
+                                  toast.success('Phone number copied');
+                                } catch {
+                                  toast.error('Select and copy the number manually.');
+                                }
+                              }}>
+                              {item.phone} <Copy className="size-3.5" />
+                            </button>
+                          ) : null}
+                        </>;
+                      })()}
                     </div>
                     <div className="min-w-0 space-y-1">
                       <p className="text-xs text-muted-foreground lg:hidden">Requirement</p>
