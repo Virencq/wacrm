@@ -165,6 +165,14 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
     };
   }, [open, onClose]);
 
+  if (profileLoading) {
+    return (
+      <aside aria-label="Loading account" aria-busy="true" className="hidden w-60 shrink-0 border-r border-border bg-card p-4 lg:block">
+        <p role="status" className="text-sm text-muted-foreground">Loading workspace…</p>
+      </aside>
+    );
+  }
+
   return (
     <>
       {/* Backdrop — only exists on mobile and only when open. Clicking
