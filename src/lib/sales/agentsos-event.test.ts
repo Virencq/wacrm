@@ -31,6 +31,22 @@ describe('AgentsOS sales event contract', () => {
       address:{city:'Jaipur',state:'Rajasthan'},
     }});
   });
+  it('accepts optional deal title and lead rating without changing the account', () => {
+    expect(validateSalesEvent({
+      ...base, deal_title: 'Electric OT table – Quotation', lead_temperature: 'warm',
+    }, account)).toMatchObject({
+      account_id: account, deal_title: 'Electric OT table – Quotation', lead_temperature: 'warm',
+    });
+  });
+  it('rejects malformed or non-sales enhancement fields', () => {
+    for (const patch of [
+      { lead_temperature: 'urgent' },
+      { lead_temperature: ['hot'] },
+      { deal_title: 'x'.repeat(201) },
+      { stage: 'opt_out', lead_temperature: 'warm' },
+      { stage: 'note', deal_title: 'Quotation' },
+    ]) expect(validateSalesEvent({ ...base, ...patch }, account)).toBeNull();
+  });
   it('supports attempted calls without requiring a recording link', () => {
     expect(
       validateSalesEvent(
@@ -98,3 +114,5 @@ describe('AgentsOS sales event contract', () => {
     ).toMatchObject({ follow_up_deal_id: id, expected_follow_up_at: expected });
   });
 });
+
+
