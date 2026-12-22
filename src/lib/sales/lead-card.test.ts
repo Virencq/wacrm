@@ -37,3 +37,22 @@ describe('recorded call display', () => {
     expect(card.preview).toBe('I am looking for Neurology Autistable.');
   });
 });
+
+describe('sales execution details', () => {
+  it('shows customer type, latest call, safe issued amount and quote follow-up', () => {
+    const card = leadCard({...base, customer_context:{customer_type:'Dealer'}, quotation_state:'issued',
+      last_issued_quote:{total_paise:13440000,issued_at:'2026-12-20',valid_till:'2027-01-04'},
+      latest_call:{summary:'Caller: Needs quotation for two OT tables. Recording and transcript: https://example.test',at:'2026-12-21T10:00:00Z'},
+      last_follow_up_at:'2026-12-22T10:00:00Z'});
+    expect(card.people).toContain('Dealer');
+    expect(card.callSummary).toBe('Needs quotation for two OT tables.');
+    expect(card.recordedAt).toBe('2026-12-22T10:00:00Z');
+    expect(card.quoteTotal).toBe(13440000);
+    expect(card.nextAction).toContain('Follow up on the quotation');
+  });
+  it('does not invent a price and puts opt-out before quotation follow-up', () => {
+    expect(leadCard({...base,phone_opted_out_at:'2026-12-21',quotation_state:'issued'}))
+      .toMatchObject({quoteTotal:null,nextAction:'Do not call. Review permitted follow-up with owner.',phone:null});
+    expect(leadCard({...base,quotation_state:'pending'}).nextAction).toContain('owner approval');
+  });
+});

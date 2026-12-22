@@ -24,6 +24,8 @@ const item: Lead = {
 function render(queue: Lead[]) {
   const data: PersonalQueue = {
     open: 1,
+    new: 1, overdue: 1, quoted: 1, approval: 0,
+    target: { daily_followups: 8, daily_won_inr: 100000 }, won_today_inr: 50000,
     due: 1,
     today: 0,
     hot: 1,
@@ -103,6 +105,12 @@ describe('employee lead queue', () => {
     expect(html).not.toContain('>Call</button>');
     expect(html).toContain('Schedule follow-up');
     expect(html).not.toContain('Record outcome');
+  });
+  it('shows actionable counts, targets, issued quote total and latest recorded call', () => {
+    const html = render([{...item, latest_call:{summary:'Needs two tables by next month',at:'2026-12-21T09:00:00Z'},
+      last_issued_quote:{total_paise:13440000,issued_at:'2026-12-20',valid_till:'2027-01-04'}}]);
+    for (const text of ['New enquiries today', 'Quoted leads', 'My daily targets', 'Last issued quote (before GST)', '1,34,400', 'Latest recorded call', 'Needs two tables by next month', 'Recommended next action', 'Follow up on the quotation'])
+      expect(html).toContain(text);
   });
   it('offers a way back from an empty due queue', () =>
     expect(render([])).toContain('Show all leads'));

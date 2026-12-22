@@ -10,6 +10,8 @@ export type LeadCustomerContext = {
   verified?: boolean | null;
 };
 export type QuotationState = 'pending' | 'issuing' | 'issued' | 'rejected' | 'review';
+export type LastIssuedQuote = { total_paise: number | null; issued_at: string | null; valid_till: string | null };
+export type LatestCall = { summary: string | null; at: string | null };
 type LeadCardInput = {
   title: string;
   contact_name: string | null;
@@ -19,6 +21,11 @@ type LeadCardInput = {
   enquiry_notes?: string | null;
   customer_context?: LeadCustomerContext | null;
   quotation_state?: QuotationState | null;
+  last_issued_quote?: LastIssuedQuote | null;
+  latest_call?: LatestCall | null;
+  last_follow_up_at?: string | null;
+  follow_up_at?: string | null;
+  bucket?: number;
 };
 
 const clean = (value?: string | null) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
@@ -58,7 +65,7 @@ export function leadCard(input: LeadCardInput) {
   const buyer = identity(context?.contact_name) || identity(input.contact_name);
   const company = identity(context?.customer_name) || identity(input.company);
   const location = unique([clean(context?.city), clean(context?.state)]).join(', ');
-  const people = unique([company, buyer, clean(context?.designation), location]);
+  const people = unique([company, buyer, clean(context?.designation), location, clean(context?.customer_type)]);
   const title = clean(input.title);
   const recordedTitle = /^(?:AgentsOS call\s*#|(?:Price|Product) enquiry\s*·\s*Caller:)/i.test(title) || /\bCaller:/i.test(title);
   const generic = !title || phoneLike(title) || recordedTitle || title.length > 120 ||
@@ -83,8 +90,25 @@ export function leadCard(input: LeadCardInput) {
       issued: 'Quote issued', rejected: 'Quote rejected', review: 'Quote needs review',
     } satisfies Record<QuotationState, string>)[input.quotation_state as QuotationState] ??
     (input.quotation_state === null ? 'No quotation yet' : null);
+  const latestCall = clean(input.latest_call?.summary);
+  const callSummary = latestCall ? limit(callerText(latestCall), 280) : '';
+  const recordedAt = [input.latest_call?.at, input.last_follow_up_at]
+    .filter((value): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value)))
+    .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
+  const issued = input.last_issued_quote;
+  const quoteTotal = typeof issued?.total_paise === 'number' && Number.isSafeInteger(issued.total_paise) && issued.total_paise >= 0
+    ? issued.total_paise : null;
+  const nextAction = input.phone_opted_out_at ? 'Do not call. Review permitted follow-up with owner.'
+    : input.quotation_state === 'pending' ? 'Check owner approval before promising a price.'
+    : input.quotation_state === 'issuing' || input.quotation_state === 'review' ? 'Check quotation status before sending.'
+    : input.quotation_state === 'rejected' ? 'Review owner feedback before revising the quotation.'
+    : input.quotation_state === 'issued' ? 'Follow up on the quotation and confirm purchase timeline.'
+    : input.bucket === 0 ? 'Contact customer and record the outcome.'
+    : input.follow_up_at ? 'Contact customer at the scheduled time.'
+    : 'Confirm requirement and schedule the next step.';
   return {
     heading, useEnquiryHeadline: generic, people, preview, fullNotes, quote,
+    callSummary, recordedAt, quoteTotal, quoteValidTill: issued?.valid_till ?? null, nextAction,
     phone: input.phone_opted_out_at ? null : input.phone,
   };
 }

@@ -16,3 +16,11 @@ Apply migrations through 080 (including 073 after 072). Verify with two agent ac
 - Record No answer, Interested, Quotation requested and Negotiation; confirm future date is required and the note is persisted. Verify quotation redirects only after a successful save. Verify Order confirmed and Not interested open the existing deal editor without automatically changing deal status.
 - Confirm unscheduled leads can be scheduled, phone opt-outs suppress calling, and the existing direct follow-ups route still loads with the due filter.
 - Expand More sales activity; if it is unavailable, verify migration 073 is applied and inspect the browser console RPC error code. An unavailable activity count does not prove that any specific migration is missing.
+
+## Sales execution dashboard (migration 082)
+
+Apply migration 082 after 081. The assigned queue now displays exact whole-queue counts for today's new open deals, hot leads, due follow-ups, previous-day overdue tasks, future callbacks today, latest-revision issued quotations and quotes needing attention (pending, issuing or review). Each count opens the corresponding server-side filter. Counts overlap and are not additive. Older deployments still render the original queue without the new metrics.
+
+Cards show the last issued quotation total before GST (not a unit price), validity, latest completed deal-linked call summary, last recorded activity and a rule-based recommended action. A pending revision does not overwrite the last issued amount. Customer type is shown when captured by the customer master. Quantity and requested purchase timeline remain in recorded enquiry text; neither is guessed. The existing ERPNext catalogue, WhatsApp quick replies, approval workflow and deal editor are reused.
+
+Agents can view their own configured daily follow-up and won-deal INR targets. Won deal value is CRM deal value, not invoiced revenue. All deal, call and quotation reads retain assignment and tenant RLS; target access is a no-argument caller-scoped function, not direct team-target access. Verify the migration smoke test and test the mobile layout with an agent account before deploying.

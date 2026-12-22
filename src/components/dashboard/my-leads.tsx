@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { signedInRunLink } from '@/lib/sales/run-link';
 import { buildAndroidDialIntent, isAndroidPhone } from '@/lib/sales/android-dialer';
 import { createClient } from '@/lib/supabase/client';
-import { leadCard, type LeadCustomerContext, type QuotationState } from '@/lib/sales/lead-card';
+import { rupees } from '@/lib/quotations/pricing';
+import { leadCard, type LeadCustomerContext, type QuotationState, type LastIssuedQuote, type LatestCall } from '@/lib/sales/lead-card';
 
 const tabs = {
   all: 'All',
@@ -21,6 +22,10 @@ const tabs = {
   warm: 'Warm',
   cold: 'Cold',
   unrated: 'Not rated',
+  new: 'New today',
+  overdue: 'Overdue',
+  quoted: 'Quotation follow-up',
+  approval: 'Quote attention',
 };
 const colors = {
   hot: 'bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-200',
@@ -44,6 +49,9 @@ export type Lead = {
   enquiry_notes?: string | null;
   customer_context?: LeadCustomerContext | null;
   quotation_state?: QuotationState | null;
+  last_issued_quote?: LastIssuedQuote | null;
+  latest_call?: LatestCall | null;
+  last_follow_up_at?: string | null;
   lead_temperature: 'hot' | 'warm' | 'cold' | null;
   bucket: number;
 };
@@ -52,7 +60,9 @@ export type PersonalQueue = {
   completed: number;
   queue_total: number;
   queue: Lead[];
-} & Record<Exclude<LeadFilter, 'all'>, number>;
+} & Record<'due' | 'today' | 'unscheduled' | 'hot' | 'warm' | 'cold' | 'unrated', number>
+  & Partial<Record<'new' | 'overdue' | 'quoted' | 'approval', number>>
+  & { target?: { daily_followups: number; daily_won_inr: number } | null; won_today_inr?: number };
 
 function CallButton({ phone }: { phone: string }) {
   function call() {
@@ -171,6 +181,7 @@ export function MyLeads({
   heading?: string;
 }) {
   const list = data?.queue ?? [];
+  const newFilters = (['new', 'overdue', 'quoted', 'approval'] as const).filter(key => typeof data?.[key] === 'number');
   return (
     <div className="w-full space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -198,44 +209,61 @@ export function MyLeads({
         <p role="status">Loading your leads…</p>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-y py-3" aria-label="Work summary">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Work summary">
             {([
-              ['Open leads', data.open, 'all'],
-              ['Due / overdue', data.due, 'due'],
-              ['Later today', data.today, 'today'],
-              ['Completed today', data.completed, null],
-            ] as const).map(([label, count, key]) => (
-              <div key={label} className="flex items-baseline gap-2">
-                <p className="text-sm text-muted-foreground">{label}</p>
+              ['New enquiries today', data.new ?? data.open, typeof data.new === 'number' ? 'new' : 'all', typeof data.new === 'number' ? 'New enquiries today' : 'Open leads'],
+              ['Hot leads', data.hot, 'hot', 'Hot leads'],
+              ['Overdue (before today)', data.overdue ?? data.due, typeof data.overdue === 'number' ? 'overdue' : 'due', typeof data.overdue === 'number' ? 'Overdue (before today)' : 'Due / overdue'],
+              ['Completed today', data.completed, null, 'Completed today'],
+            ] as const).map(([id, count, key, label]) => (
+              <div key={id} className="rounded-lg border bg-card px-3 py-2">
+                <p className="text-xs text-muted-foreground">{label}</p>
                 {key ? (
-                  <button type="button" className={`text-lg font-semibold tabular-nums hover:underline ${key === 'due' && count ? 'text-destructive' : ''}`} onClick={() => choose(key)} aria-label={`${label}: ${count}`}>{count}</button>
-                ) : <p className="text-lg font-semibold tabular-nums">{count}</p>}
+                  <button type="button" className={`text-xl font-semibold tabular-nums hover:underline ${(key === 'due' || key === 'overdue') && count ? 'text-destructive' : ''}`} onClick={() => choose(key)} aria-label={`${label}: ${count}`}>{count}</button>
+                ) : <p className="text-xl font-semibold tabular-nums">{count}</p>}
               </div>
             ))}
           </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm" aria-label="Work queues">
+            {([
+              ['Due now / overdue', data.due, 'due'],
+              ['Callbacks later today', data.today, 'today'],
+              ['Quoted leads', data.quoted, 'quoted'],
+              ['Quotes needing attention', data.approval, 'approval'],
+            ] as const).filter(([, count]) => typeof count === 'number').map(([label, count, key]) => (
+              <button key={key} type="button" onClick={() => choose(key)}
+                aria-pressed={filter === key}
+                className={`rounded-md border px-2.5 py-1.5 text-left hover:bg-muted ${filter === key ? 'border-primary text-primary' : 'border-border'}`}>
+                {label} <strong className="tabular-nums">{count}</strong>
+              </button>
+            ))}
+          </div>
+          {data.target && (
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border px-3 py-2 text-sm" aria-label="My daily targets">
+              <span className="font-medium">My daily targets</span>
+              <span>Follow-ups: <strong>{data.completed} / {data.target.daily_followups}</strong></span>
+              {typeof data.won_today_inr === 'number' && <span>Won deal value: <strong>{rupees(data.won_today_inr * 100)} / {rupees(data.target.daily_won_inr * 100)}</strong></span>}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">My leads</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <select aria-label="Follow-up filter" value={filter in colors ? '' : filter}
-                onChange={(e) => choose(e.target.value as LeadFilter)}
-                className="rounded-md border bg-background px-3 py-2 text-sm">
-                {filter in colors && <option value="" disabled>Follow-up date</option>}
-                {(['all', 'due', 'today', 'unscheduled'] as const).map(k =>
-                  <option key={k} value={k}>{tabs[k]} ({k === 'all' ? data.open : data[k]})</option>
+            <h2 className="font-semibold">My leads <span className="text-muted-foreground text-xs font-normal">({data.open} open)</span></h2>
+            <select aria-label="Filter leads" value={filter} onChange={(e) => choose(e.target.value as LeadFilter)}
+              className="max-w-full rounded-md border bg-background px-3 py-2 text-sm">
+              <option value="all">All ({data.open})</option>
+              <optgroup label="Today's work">
+                {(['due', 'today', 'unscheduled', ...newFilters] as const).map(k =>
+                  <option key={k} value={k}>{tabs[k]} ({data[k]})</option>
                 )}
-              </select>
-              <select aria-label="Lead rating filter" value={filter in colors ? filter : ''}
-                onChange={(e) => choose((e.target.value || 'all') as LeadFilter)}
-                className="rounded-md border bg-background px-3 py-2 text-sm">
-                <option value="">Filter by rating</option>
+              </optgroup>
+              <optgroup label="Lead rating">
                 {(['hot', 'warm', 'cold', 'unrated'] as const).map(k =>
                   <option key={k} value={k}>{tabs[k]} ({data[k]})</option>
                 )}
-              </select>
-            </div>
+              </optgroup>
+            </select>
           </div>
           <div className="text-muted-foreground flex flex-wrap justify-between gap-2 text-xs">
-            <span>Due first · Hot leads first within each group · IST</span>
+            <span>Due first · Scheduled callbacks in time order · IST</span>
             <details>
               <summary className="cursor-pointer">Lead rating guide</summary>
               <p className="mt-2 max-w-xs leading-5">Hot — ready for a quote or decision. Warm — interested, still comparing. Cold — no current plan. Leave new enquiries unrated until you know.</p>
@@ -308,6 +336,13 @@ export function MyLeads({
                           {card.quote && <span className={item.quotation_state === 'issued' ? 'font-medium text-emerald-700 dark:text-emerald-300' : 'font-medium text-muted-foreground'}>{card.quote}</span>}
                         </div>
                         {card.preview && <p className="border-primary/30 border-l-2 pl-3 text-sm leading-relaxed break-words"><span className="font-medium">Enquiry: </span>{card.preview}</p>}
+                        {card.callSummary && card.callSummary !== card.preview && <p className="text-sm break-words"><span className="font-medium">Latest recorded call: </span>{card.callSummary}</p>}
+                        {card.recordedAt && <p className="text-xs text-muted-foreground">Last recorded activity: {new Date(card.recordedAt).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short'})}</p>}
+                        {card.quoteTotal !== null && (
+                          <p className="text-sm"><span className="text-muted-foreground">Last issued quote (before GST): </span><strong>{rupees(card.quoteTotal)}</strong>
+                            {card.quoteValidTill && <span className="text-muted-foreground"> · Valid until {card.quoteValidTill}</span>}
+                          </p>
+                        )}
                         {item.last_note && <p className="text-sm break-words leading-relaxed"><span className="text-muted-foreground font-medium">Last follow-up: </span>{item.last_note}</p>}
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                           {card.fullNotes && <details className="group max-w-full">
@@ -328,6 +363,7 @@ export function MyLeads({
                           </div>
                           <Temperature lead={item} refresh={refresh} />
                         </div>
+                        <div className="rounded-md bg-muted/50 p-2 text-sm"><p className="text-xs text-muted-foreground">Recommended next action</p><p className="font-medium">{card.nextAction}</p></div>
                         <div className="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
                           <Button size="sm" className="lg:w-full" onClick={() => action(item, time ? 'complete' : 'reschedule')}>
                             {time ? 'Record outcome' : 'Schedule follow-up'}

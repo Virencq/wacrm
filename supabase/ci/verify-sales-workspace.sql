@@ -1,4 +1,4 @@
--- Transactional smoke test for migrations 061–080 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–082 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
@@ -176,6 +176,16 @@ begin
       raise exception 'Employee lead card context missing or leaked fiscal data';
     end if;
 
+    if snapshot->'queue'->0->'last_issued_quote'->>'total_paise' is distinct from '13440000'
+      or snapshot->'queue'->0->'latest_call'->>'summary' is distinct from 'Initial call'
+      or snapshot->'target'->>'daily_followups' is distinct from '8'
+      or snapshot->>'new' is distinct from '1'
+      or snapshot->>'quoted' is distinct from '1'
+      or snapshot->>'approval' is distinct from '0'
+      or public.my_sales_queue('quoted',0)->>'queue_total' is distinct from '1'
+      or public.my_sales_queue('new',0)->>'queue_total' is distinct from '1' then
+      raise exception 'Sales execution queue counts, quote details, call or own target incorrect';
+    end if;
     update public.deals set lead_temperature='hot' where id=deal;
     snapshot:=public.my_sales_queue('hot',0);
     if snapshot->'queue'->0->>'id' is distinct from deal::text or snapshot->>'unrated' is distinct from '0' then
