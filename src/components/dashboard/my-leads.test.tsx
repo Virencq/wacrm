@@ -82,7 +82,7 @@ describe('employee lead queue', () => {
     expect(html).toContain('Recorded enquiry');
     expect(html).toContain('Customer requires two electric OT tables');
     expect(html).toContain('No quotation yet');
-    expect(html.indexOf('Customer requires two electric OT tables')).toBeLessThan(html.indexOf('12345678'));
+    expect(html.indexOf('Two electric OT tables (confirm)')).toBeLessThan(html.indexOf('12345678'));
   });
   it('does not expose a phone masquerading as the name for an opted-out lead', () => {
     const html=render([{ ...item,title:'Phone enquiry',contact_name:'+919876543210',phone:null,phone_opted_out_at:'2026-12-17',customer_context:null }]);

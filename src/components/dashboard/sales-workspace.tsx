@@ -18,6 +18,7 @@ import {
 import { DealForm } from '@/components/pipelines/deal-form';
 import { createClient } from '@/lib/supabase/client';
 import { signedInRunLink } from '@/lib/sales/run-link';
+import { leadCard } from '@/lib/sales/lead-card';
 import type { Deal, PipelineStage } from '@/types';
 
 import { MyLeads, type LeadFilter, type PersonalQueue } from './my-leads';
@@ -115,7 +116,7 @@ function ActivityLine({ event }: { event: Activity }) {
         </span>
       </div>
       {event.detail.title && (
-        <p className="text-muted-foreground text-xs">{event.detail.title}</p>
+        <p className="text-muted-foreground text-xs">{leadCard({ title: event.detail.title, contact_name: null, company: null, phone: null, phone_opted_out_at: null }).heading}</p>
       )}
       {event.detail.note && (
         <p className="mt-1 text-sm break-words whitespace-pre-wrap">
@@ -488,7 +489,7 @@ export function SalesWorkspace({
                               className="border-border border-t align-top"
                             >
                               <td className="min-w-40 p-3">
-                                <p className="font-medium">{item.title}</p>
+                                <p className="font-medium">{leadCard({ ...item, company: null }).heading}</p>
                                 <p className="text-muted-foreground text-xs">
                                   {item.contact_name ||
                                     item.phone ||
@@ -592,7 +593,9 @@ export function SalesWorkspace({
                 </div>
               </div>
 
-              <div className="grid gap-4 xl:grid-cols-2">
+              <details className="rounded-lg border bg-card p-3">
+                <summary className="cursor-pointer font-semibold">Team performance and recent activity</summary>
+              <div className="mt-4 grid gap-4 xl:grid-cols-2">
                 <div>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-semibold">Sales Team Performance</h3>
@@ -676,6 +679,7 @@ export function SalesWorkspace({
                   )}
                 </div>
               </div>
+              </details>
             </>
           )}
         </>
@@ -694,7 +698,7 @@ export function SalesWorkspace({
                 : 'Schedule follow-up'}
             </DialogTitle>
             <DialogDescription>
-              {[action?.item.contact_name, action?.item.title]
+              {[action?.item.contact_name, action ? leadCard({ ...action.item, company: null }).heading : null]
                 .filter(Boolean)
                 .join(' · ')}
             </DialogDescription>

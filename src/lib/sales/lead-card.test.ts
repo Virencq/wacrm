@@ -8,10 +8,10 @@ describe('requirement-first lead card', () => {
   });
   it('surfaces recorded enquiry when the deal has only a phone or generic title', () => {
     const card=leadCard({...base,title:'Phone enquiry',enquiry_notes:'Customer requires an orthopaedic OT table.\n\nLater callback note.'});
-    expect(card.heading).toBe('Customer requires an orthopaedic OT table.');
+    expect(card.heading).toBe('Orthopaedic OT table (confirm)');
     expect(card.useEnquiryHeadline).toBe(true);
     expect(card.fullNotes).toContain('Later callback note.');
-    expect(card.preview).toBe('');
+    expect(card.preview).toBe('Customer requires an orthopaedic OT table.');
   });
   it('does not guess a missing product, quotation, or customer and suppresses phone-only identity for opt-outs', () => {
     expect(leadCard({...base,title:base.phone,company:null,phone:null,phone_opted_out_at:'2026-12-20'}))
@@ -19,5 +19,21 @@ describe('requirement-first lead card', () => {
     expect(leadCard({...base,title:'Phone enquiry',enquiry_notes:'Call completed.'}).heading).toBe('Requirement to confirm');
     expect(leadCard({...base,quotation_state:null}).quote).toBe('No quotation yet');
     expect(leadCard({...base,quotation_state:'pending'}).quote).toBe('Quote awaiting approval');
+  });
+});
+
+describe('recorded call display', () => {
+  it('keeps system metadata out of the heading and preview', () => {
+    const title = 'AgentsOS call #39 · 2026-12-19T09:50:27Z Price enquiry · Caller: I am interested in purchasing an electric water table. Please arrange the quotation and call back tomorrow. Recording and transcript (sign in): https://example.test/run/39';
+    const card = leadCard({ ...base, title, enquiry_notes: title });
+    expect(card.heading).toBe('Electric water table (confirm)');
+    expect(card.preview).toContain('Please arrange the quotation');
+    expect(card.preview).not.toContain('https://');
+    expect(card.fullNotes).toContain('AgentsOS call #39');
+  });
+  it('does not invent a product from an unclear transcript', () => {
+    const card = leadCard({ ...base, title: 'AgentsOS call #40 · Caller: I am looking for Neurology Autistable. Recording and transcript (sign in): https://example.test' });
+    expect(card.heading).toBe('Requirement to confirm');
+    expect(card.preview).toBe('I am looking for Neurology Autistable.');
   });
 });

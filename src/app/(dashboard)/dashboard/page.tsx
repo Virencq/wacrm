@@ -176,11 +176,19 @@ function OverviewDashboard() {
         </nav>
       )}
       {accountId && profile?.account_role === 'owner' && <CompanyProtection key={accountId} accountId={accountId} />}
-      {canEditSettings && <SalesActivity />}
       {accountId && canSendMessages && <SalesWorkspace key={accountId} accountId={accountId} manager={canEditSettings} days={range} />}
+      {canEditSettings && (
+        <details className="rounded-lg border bg-card p-3">
+          <summary className="cursor-pointer font-semibold">Daily team activity</summary>
+          <div className="pt-3"><SalesActivity /></div>
+        </details>
+      )}
 
       {failure || (data && needsSetup(data.setup) ? (
-        <SetupChecklist setup={data.setup} />
+        <details className="rounded-lg border bg-card p-3">
+          <summary className="cursor-pointer font-semibold">Workspace setup</summary>
+          <div className="pt-3"><SetupChecklist setup={data.setup} /></div>
+        </details>
       ) : (
         <>
           <AttentionRow data={data} now={now} onlineCount={onlineCount} />
