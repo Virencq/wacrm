@@ -15,6 +15,9 @@ const item: Lead = {
   agentsos_link: null,
   updated_at: '2026-12-17',
   last_note: 'Send quote',
+  enquiry_notes: 'Customer requires two electric OT tables for general surgery.',
+  customer_context: { customer_name: 'Sunrise Hospital', contact_name: 'Test buyer', city: 'Jaipur', state: 'Rajasthan', designation: 'Purchase manager' },
+  quotation_state: 'issued',
   lead_temperature: 'hot',
   bucket: 0,
 };
@@ -67,6 +70,24 @@ describe('employee lead queue', () => {
     expect(html).not.toContain('Employee accountability');
     expect(html).toContain('>Call</button>');
     expect(html).not.toContain('href="tel:');
+  });
+  it('puts the product ahead of the customer identity and shows essential context without expanding', () => {
+    const html = render([item]);
+    expect(html.indexOf('OT table')).toBeLessThan(html.indexOf('Sunrise Hospital'));
+    for (const label of ['Jaipur, Rajasthan', 'Purchase manager', 'two electric OT tables', 'Quote issued', 'Last follow-up:', 'Next follow-up', 'Quotation'])
+      expect(html).toContain(label);
+  });
+  it('uses the recorded enquiry for a generic product title instead of promoting the phone', () => {
+    const html = render([{ ...item, title: 'Phone enquiry', contact_name: item.phone, company: null, customer_context: null, quotation_state: null }]);
+    expect(html).toContain('Recorded enquiry');
+    expect(html).toContain('Customer requires two electric OT tables');
+    expect(html).toContain('No quotation yet');
+    expect(html.indexOf('Customer requires two electric OT tables')).toBeLessThan(html.indexOf('12345678'));
+  });
+  it('does not expose a phone masquerading as the name for an opted-out lead', () => {
+    const html=render([{ ...item,title:'Phone enquiry',contact_name:'+919876543210',phone:null,phone_opted_out_at:'2026-12-17',customer_context:null }]);
+    expect(html).toContain('Do not call');
+    expect(html).not.toContain('+919876543210');
   });
   it('suppresses opted-out numbers and only schedules unscheduled leads', () => {
     const html = render([

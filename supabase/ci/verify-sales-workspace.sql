@@ -1,4 +1,4 @@
--- Transactional smoke test for migrations 061–079 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–080 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
@@ -59,11 +59,11 @@ begin
     insert into public.contacts(account_id,user_id,phone,name)
       values(tenant,owner_user,'+15550107777','Second buyer') returning id into second_contact;
     master_id:=public.import_erp_customer(tenant,owner_user,contact,null,
-      '{"name":"ERP-TEST","customer_name":"Test hospital","gstin":"fixture"}',
+      '{"name":"ERP-TEST","customer_name":"Test hospital","gstin":"fixture","customer_primary_address":"Billing"}',
       '{"name":"Buyer","first_name":"Buyer"}',
       '[{"name":"Billing","city":"Bhiwani"}]',false,(select customer_id from public.erp_customer_contacts where account_id=tenant and contact_id=contact));
     if public.import_erp_customer(tenant,owner_user,second_contact,null,
-      '{"name":"ERP-TEST","customer_name":"Test hospital","gstin":"fixture"}',
+      '{"name":"ERP-TEST","customer_name":"Test hospital","gstin":"fixture","customer_primary_address":"Billing"}',
       null,'[{"name":"Shipping","city":"Delhi"}]') is distinct from master_id
       or (select count(*) from public.erp_customer_contacts where account_id=tenant)<>2
       or (select count(*) from public.erp_customers where account_id=tenant and merged_into is null)<>1
@@ -168,6 +168,14 @@ begin
     exception when insufficient_privilege then null; end;
     snapshot:=public.my_sales_queue('unrated',0);
     if snapshot->>'queue_total' is distinct from '1' then raise exception 'New deal missing from unrated queue'; end if;
+    if snapshot->'queue'->0->'customer_context'->>'customer_name' is distinct from 'Test hospital'
+      or snapshot->'queue'->0->'customer_context'->>'city' is distinct from 'Bhiwani'
+      or snapshot->'queue'->0->>'quotation_state' is distinct from 'issued'
+      or snapshot->'queue'->0->>'enquiry_notes' is distinct from 'Initial call'
+      or snapshot->'queue'->0->'customer_context' ? 'gstin' then
+      raise exception 'Employee lead card context missing or leaked fiscal data';
+    end if;
+
     update public.deals set lead_temperature='hot' where id=deal;
     snapshot:=public.my_sales_queue('hot',0);
     if snapshot->'queue'->0->>'id' is distinct from deal::text or snapshot->>'unrated' is distinct from '0' then

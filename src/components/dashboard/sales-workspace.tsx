@@ -200,14 +200,15 @@ export function SalesWorkspace({
         if (offset > 0 && !value.queue.length) { setOffset(0); return; }
         else {
           const personalQueue = value as PersonalQueue;
-          // Existing deal RLS still governs every supplementary enquiry read.
-          const ids = personalQueue.queue.map((lead) => lead.id);
+          // Migration 080 returns the enquiry text in the authorized queue.
+          // Retain the previous RLS-scoped read on older deployments only.
+          const ids = personalQueue.queue.filter((lead) => !Object.hasOwn(lead, 'enquiry_notes')).map((lead) => lead.id);
           if (ids.length) {
             const notes = await supabase.from('deals').select('id,notes').eq('account_id', accountId).in('id', ids);
             if (!active) return;
             if (!notes.error) {
               const byId = new Map<string, string | null>(notes.data?.map((row) => [row.id, typeof row.notes === 'string' ? row.notes : null]));
-              personalQueue.queue = personalQueue.queue.map((lead) => ({ ...lead, enquiry_notes: byId.get(lead.id) ?? null }));
+              personalQueue.queue = personalQueue.queue.map((lead) => Object.hasOwn(lead, 'enquiry_notes') ? lead : ({ ...lead, enquiry_notes: byId.get(lead.id) ?? null }));
             }
           }
           if (active) setPersonal(personalQueue);

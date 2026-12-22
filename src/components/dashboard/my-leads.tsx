@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { signedInRunLink } from '@/lib/sales/run-link';
 import { buildAndroidDialIntent, isAndroidPhone } from '@/lib/sales/android-dialer';
 import { createClient } from '@/lib/supabase/client';
+import { leadCard, type LeadCustomerContext, type QuotationState } from '@/lib/sales/lead-card';
 
 const tabs = {
   all: 'All',
@@ -41,6 +42,8 @@ export type Lead = {
   updated_at: string;
   last_note: string | null;
   enquiry_notes?: string | null;
+  customer_context?: LeadCustomerContext | null;
+  quotation_state?: QuotationState | null;
   lead_temperature: 'hot' | 'warm' | 'cold' | null;
   bucket: number;
 };
@@ -117,7 +120,7 @@ function Temperature({ lead, refresh }: { lead: Lead; refresh: () => void }) {
     >
       <select
         disabled={saving}
-        aria-label={`Lead rating for ${lead.contact_name || lead.title}`}
+        aria-label={`Lead rating for ${leadCard(lead).heading}`}
         value={lead.lead_temperature ?? 'unrated'}
         onChange={(e) => void change(e.target.value)}
         className="cursor-pointer appearance-none rounded-full bg-transparent py-2 pr-7 pl-3 focus-visible:ring-2"
@@ -173,12 +176,7 @@ export function MyLeads({
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{heading}</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {name ? name + ' · ' : ''}
-            {data
-              ? `${data.completed} follow-ups completed today`
-              : 'Sales follow-ups'}
-          </p>
+          {name && <p className="text-muted-foreground mt-1 text-sm">{name}</p>}
         </div>
         <div className="flex items-center gap-3">
           <Button
@@ -276,76 +274,77 @@ export function MyLeads({
                       minute: '2-digit',
                     })
                   : null;
+                const card = leadCard(item);
                 return (
-                  <li key={item.id} className="grid gap-3 p-4 sm:p-5 lg:grid-cols-[minmax(10rem,1fr)_minmax(12rem,1.4fr)_minmax(8rem,0.7fr)_minmax(11rem,auto)] lg:items-start">
-                    <div className="min-w-0 space-y-1">
-                      {index === 0 && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary text-xs font-medium">Next recommended lead</p>}
-                      {(() => {
-                        const name = item.contact_name || item.company || item.phone || item.title;
-                        const digits = (value: string) => value.replace(/[^0-9]/g, '');
-                        const nameIsPhone = !!item.phone && digits(name).length >= 7 && digits(name) === digits(item.phone);
-                        return <>
-                          <button type="button" className="block text-left font-semibold break-words hover:underline" onClick={() => edit(item)}>{name}</button>
-                          {item.contact_name && item.company && item.company !== name && <p className="text-muted-foreground text-sm">{item.company}</p>}
+                  <li key={item.id} className="p-4 sm:p-5">
+                    <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(13rem,auto)] lg:items-start">
+                      <div className="min-w-0 space-y-2">
+                        {index === 0 && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary text-xs font-medium">Next recommended lead</p>}
+                        <div>
+                          {card.useEnquiryHeadline && <p className="text-muted-foreground text-xs">Recorded enquiry · confirm requirement</p>}
+                          <button type="button" className="text-primary block max-w-full text-left text-lg font-semibold leading-snug break-words hover:underline focus-visible:ring-2" onClick={() => edit(item)}>{card.heading}</button>
+                        </div>
+                        <div className="text-sm flex flex-wrap items-center gap-x-2 gap-y-1 break-words" aria-label="Customer and location">
+                          {card.people.length ? card.people.map((part, i) => <span key={part} className={i === 0 ? 'font-medium text-foreground' : 'text-muted-foreground'}>{i > 0 && <span aria-hidden className="pr-2">·</span>}{part}</span>) : <span className="text-muted-foreground">Customer details pending</span>}
                           {item.phone_opted_out_at ? (
-                            <p className="flex items-center gap-1 text-sm text-destructive"><PhoneOff className="size-4" /> Do not call · opted out</p>
-                          ) : item.phone && !nameIsPhone ? (
-                            <button type="button" className="inline-flex items-center gap-2 text-sm tabular-nums text-muted-foreground hover:underline"
-                              aria-label={`Copy ${item.phone}`}
+                            <span className="flex items-center gap-1 text-destructive"><PhoneOff className="size-4" /> Do not call · opted out</span>
+                          ) : card.phone && (
+                            <button type="button" className="text-muted-foreground inline-flex items-center gap-1.5 tabular-nums hover:underline"
+                              aria-label={`Copy ${card.phone}`}
                               onClick={async () => {
                                 try {
-                                  await navigator.clipboard.writeText(item.phone!);
+                                  await navigator.clipboard.writeText(card.phone!);
                                   toast.success('Phone number copied');
                                 } catch {
                                   toast.error('Select and copy the number manually.');
                                 }
                               }}>
-                              {item.phone} <Copy className="size-3.5" />
+                              <span aria-hidden>·</span> {card.phone} <Copy className="size-3.5" />
                             </button>
-                          ) : null}
-                        </>;
-                      })()}
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-xs text-muted-foreground lg:hidden">Requirement</p>
-                      <p className="text-sm font-medium break-words">{item.title === (item.contact_name || item.company || item.phone) ? 'Enquiry' : item.title}</p>
-                      {item.stage && <p className="text-xs text-muted-foreground">{item.stage}</p>}
-                      {item.enquiry_notes && <details className="group text-sm">
-                        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Enquiry notes</summary>
-                        <p className="mt-1 whitespace-pre-wrap break-words">{item.enquiry_notes}</p>
-                      </details>}
-                      {item.last_note && <p className="text-muted-foreground line-clamp-2 text-sm break-words">Last note · {item.last_note}</p>}
-                      {call && <a className="text-primary block text-xs underline" href={call} target="_blank" rel="noopener noreferrer">Last AgentsOS call</a>}
-                    </div>
-                    <div className="space-y-2">
-                      <p
-                        className={`text-sm font-medium ${item.bucket === 0 ? 'text-rose-700 dark:text-rose-300' : 'text-muted-foreground'}`}
-                      >
-                        {item.bucket === 0
-                          ? (overdue ? 'Overdue · ' : 'Due now · ')
-                          : item.bucket === 1
-                            ? 'Today · '
-                            : ''}
-                        {time ?? 'No follow-up scheduled'}
-                      </p>
-                      
-                      <Temperature lead={item} refresh={refresh} />
-                    </div>
-                    <div className="space-y-2">
-                      <Button size="sm" onClick={() => action(item, time ? 'complete' : 'reschedule')}>
-                        {time ? 'Record outcome' : 'Schedule follow-up'}
-                      </Button>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {item.phone && !item.phone_opted_out_at && <CallButton phone={item.phone} />}
-                        <ChatButton id={item.id} />
-                        <details className="relative">
-                          <summary aria-label="More lead actions" className="list-none cursor-pointer rounded-md border p-2 hover:bg-muted"><Ellipsis className="size-4" /></summary>
-                          <div className="absolute right-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg">
-                            {time && <Button size="sm" variant="ghost" className="justify-start" onClick={() => action(item, 'reschedule')}>Reschedule</Button>}
-                            <Button size="sm" variant="ghost" className="justify-start" onClick={() => edit(item)}>Deal details</Button>
-                            <Link className="rounded-md px-3 py-2 text-sm hover:bg-muted" href={'/quotations?deal=' + item.id}>Quotation</Link>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          {item.stage && <span className="font-medium text-muted-foreground">{item.stage}</span>}
+                          {card.quote && <span className={item.quotation_state === 'issued' ? 'font-medium text-emerald-700 dark:text-emerald-300' : 'font-medium text-muted-foreground'}>{card.quote}</span>}
+                        </div>
+                        {card.preview && <p className="border-primary/30 border-l-2 pl-3 text-sm leading-relaxed break-words"><span className="font-medium">Enquiry: </span>{card.preview}</p>}
+                        {item.last_note && <p className="text-sm break-words leading-relaxed"><span className="text-muted-foreground font-medium">Last follow-up: </span>{item.last_note}</p>}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                          {card.fullNotes && <details className="group max-w-full">
+                            <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Full enquiry notes</summary>
+                            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{card.fullNotes}</p>
+                          </details>}
+                          {call && <a className="text-primary underline" href={call} target="_blank" rel="noopener noreferrer">Last AgentsOS call</a>}
+                        </div>
+                      </div>
+                      <div className="min-w-0 space-y-3 lg:border-l lg:pl-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 lg:items-start lg:flex-col">
+                          <div>
+                            <p className="text-muted-foreground text-xs">Next follow-up</p>
+                            <p className={`text-sm font-semibold ${item.bucket === 0 ? 'text-rose-700 dark:text-rose-300' : 'text-foreground'}`}>
+                              {item.bucket === 0 ? (overdue ? 'Overdue · ' : 'Due now · ') : item.bucket === 1 ? 'Today · ' : ''}
+                              {time ?? 'Not scheduled'}
+                            </p>
                           </div>
-                        </details>
+                          <Temperature lead={item} refresh={refresh} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
+                          <Button size="sm" className="lg:w-full" onClick={() => action(item, time ? 'complete' : 'reschedule')}>
+                            {time ? 'Record outcome' : 'Schedule follow-up'}
+                          </Button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {card.phone && <CallButton phone={card.phone} />}
+                            <ChatButton id={item.id} />
+                            <Link className="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted" href={'/quotations?deal=' + item.id}>Quotation</Link>
+                            <details className="relative">
+                              <summary aria-label="More lead actions" className="list-none cursor-pointer rounded-md border p-2 hover:bg-muted"><Ellipsis className="size-4" /></summary>
+                              <div className="absolute right-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg">
+                                {time && <Button size="sm" variant="ghost" className="justify-start" onClick={() => action(item, 'reschedule')}>Reschedule</Button>}
+                                <Button size="sm" variant="ghost" className="justify-start" onClick={() => edit(item)}>Deal details</Button>
+                              </div>
+                            </details>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </li>

@@ -40,7 +40,7 @@ npm ci
 
 Edit `.env.local` and configure the Supabase URL, public key, service-role key, encryption key and Meta App Secret. Do not commit this file or expose server-side secrets to browser code.
 
-Apply the Supabase migrations (including 061 through 079 for AgentsOS, the sales command centre and ERPNext customer master) **before** starting the updated application:
+Apply the Supabase migrations (including 061 through 080 for AgentsOS, the sales command centre and ERPNext customer master) **before** starting the updated application:
 
 ```powershell
 npx supabase login
@@ -88,7 +88,7 @@ On Windows, follow the [upgrade and startup steps](docs/windows-setup.md). Sign 
 
 Only one WACRM server is needed. Before switching, stop the previous launcher and any separately started monitoring process. Existing accounts and sales data are unchanged.
 
-Employees sign in on port 3000 and land on **My leads**. Only their assigned open deals appear. Migration 066 is required. Due follow-ups come first, then later today (IST), unscheduled leads and future appointments. Hot leads take priority within each of the first three groups. Future appointments stay chronological.
+Employees sign in on port 3000 and land on **My leads**. Only their assigned open deals appear. Apply migration 080 for requirement-first cards with recorded enquiry, customer location and quotation state. Due follow-ups come first, then later today (IST), unscheduled leads and future appointments. Hot leads take priority within each of the first three groups. Future appointments stay chronological.
 
 Select a rating next to a name after speaking with the buyer. Use Hot for a quote or buying decision, Warm for active comparison, Cold for no current plan. New and existing leads start as Not rated. Rating and follow-up dates are independent. Use Schedule follow-up to enter a note and date, Record outcome to complete an appointment, or Deal to mark it won or lost. The phone number is for manual calling and is hidden on opted-out cards.
 
