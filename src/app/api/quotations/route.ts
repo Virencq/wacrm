@@ -39,6 +39,13 @@ async function access() {
     throw new QuoteError('Too many requests. Wait a minute.');
   return ctx;
 }
+// Resolve the new master link through the caller's assignment-scoped RPC.
+async function quoteCustomer(ctx: Awaited<ReturnType<typeof access>>, contact: string) {
+  const { data, error } = await ctx.supabase.rpc('crm_erp_customer', { p_contact: contact });
+  if (error || (data !== null && typeof data !== 'string'))
+    throw new QuoteError('Customer master unavailable. Verify migration 078.');
+  return quotationERP(ctx.accountId).customer(contact, data);
+}
 export async function GET(req: Request) {
   try {
     const ctx = await access(),
@@ -115,7 +122,7 @@ export async function GET(req: Request) {
       const erp = quotationERP(ctx.accountId);
       const [prices, customer] = await Promise.all([
         erp.catalog(),
-        erp.customer(record.contact_id),
+        quoteCustomer(ctx, record.contact_id),
       ]);
       return json({
         ...history,
@@ -251,7 +258,7 @@ export async function POST(req: Request) {
       throw new QuoteError('Contact changed. Reject and revise.');
     const [rules, customer] = await Promise.all([
       erp.catalog(),
-      erp.customer(deal.contact_id),
+      quoteCustomer(ctx, deal.contact_id),
     ]);
     const input = old
       ? { ...old.offer, discount: (old.offer.bps / 100).toFixed(2) }

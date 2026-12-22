@@ -2,7 +2,7 @@
 
 ## Sales workflow
 
-1. From **My leads**, choose **Quotes** for the searchable general price list, or **Quote** next to an assigned opportunity to prepare an offer. Existing contacts must be linked to ERPNext before issuing.
+1. From **My leads**, choose **Quotes** for the searchable general price list, or **Quote** next to an assigned opportunity to prepare an offer. Existing contacts must be linked to ERPNext before issuing. Use the owner-only [ERPNext customer master](erpnext-customer-master.md) tab to link multiple contacts to one Customer; legacy links remain supported.
 2. Start at list price. Add all products and accessories, check quantities and choose a discount only when requested. The preview shows INR before GST.
 3. Review and confirm. A standard eligible quote goes to ERPNext immediately. Exceptions wait for the owner. The internal discount reason is never included in the ERPNext customer terms.
 4. Open quotation history to download the submitted ERPNext PDF. Verify recipient, prices, GST, validity, freight and terms before sharing it manually. WACRM does not send a WhatsApp message automatically.
@@ -24,7 +24,7 @@ Use **Quotations and approvals → Needs attention**. The daily report links to 
 
 ## Configure on a test site first
 
-Apply migrations through 067, restart the updated server, and use a test ERPNext company. Existing reporting keys remain read-only. Provide a separate restricted server credential for reading Item Price, Customer and Quotation, and for creating, submitting and printing quotations. Do not grant sales staff access to this credential or the confidential pricing fields. Configure the ERPNext user for only the intended company and price list.
+Apply migrations through 078, restart the updated server, and use a test ERPNext company. Existing reporting keys remain read-only. Provide a separate restricted server credential for reading Item Price, Customer and Quotation, and for creating, submitting and printing quotations. Do not grant sales staff access to this credential or the confidential pricing fields. Configure the ERPNext user for only the intended company and price list.
 
 Set the following on the factory server in .env.local. Replace all examples. The first three settings are shared with the owner report. Never commit secrets.
 
@@ -45,7 +45,7 @@ Configure the following ERPNext custom fields with access restricted to the owne
 |---|---|---|
 | Item Price | custom_wacrm_max_discount | Percent from 0 to 4. Set 4 for normal items. Zero requires approval for any discount. |
 | Item Price | custom_wacrm_floor | Confidential positive INR unit floor before tax, no more than the list price. |
-| Customer | custom_wacrm_contact_id | Unique Data field matching the WACRM contact UUID. |
+| Customer | custom_wacrm_contact_id | Legacy unique Data field matching the WACRM contact UUID; retain during migration. New links are maintained in the WACRM customer master. |
 | Quotation | custom_wacrm_id | Unique Data field for the WACRM request UUID. Readable through the integration API. |
 
 Use one active general INR selling rate per item, with a UOM and no customer or batch-specific price. Keep the configured price list within 500 rows. ERPNext must supply tax lines through its configured defaults and preserve the quoted prices and terms. The validity date is the Indian issue date plus 15 days. Confirm the tax calculation, addresses, GSTIN, HSN, numbering series, bank details and printed terms against your approved format in ERPNext. WACRM checks that tax rows exist, not the legal accuracy of the tax configuration.

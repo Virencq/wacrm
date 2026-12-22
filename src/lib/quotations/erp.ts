@@ -201,16 +201,18 @@ export function quotationERP(
       throw new QuoteError('No current general INR selling prices.');
     return rules;
   }
-  async function customer(contact: string) {
+  async function customer(contact: string, linkedCustomer?: string | null) {
     const matches = await query(
       'Customer',
       ['name'],
       [
-        ['custom_wacrm_contact_id', '=', contact],
+        linkedCustomer
+          ? ['name', '=', linkedCustomer]
+          : ['custom_wacrm_contact_id', '=', contact],
         ['disabled', '=', 0],
       ]
     );
-    if (matches.length !== 1)
+    if (matches.length !== 1 || (linkedCustomer && matches[0].name !== linkedCustomer))
       throw new QuoteError(
         'Owner must link this contact to one active ERPNext customer.'
       );

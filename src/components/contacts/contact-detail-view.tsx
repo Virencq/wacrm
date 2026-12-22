@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { DealForm } from '@/components/pipelines/deal-form';
 import type { PipelineStage } from '@/types';
 import { ContactCallHistory } from './contact-call-history';
+import { CustomerMasterPanel } from './customer-master-panel';
 import { formatCurrency } from '@/lib/currency';
 import { toast } from 'sonner';
 import type { Contact, Tag, ContactNote, CustomField, Deal, MessageTemplate } from '@/types';
@@ -62,7 +63,7 @@ export function ContactDetailView({
   const t = useTranslations('Contacts.detailView');
   const locale = useLocale();
   const supabase = createClient();
-  const { accountId, defaultCurrency, canSendMessages } = useAuth();
+  const { accountId, defaultCurrency, canSendMessages, isOwner } = useAuth();
 
   const [contact, setContact] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(false);
@@ -500,6 +501,7 @@ export function ContactDetailView({
                 >
                   {t('tabs.deals')}
                 </TabsTrigger>
+                {isOwner && <TabsTrigger value="erp-customer" className="data-active:bg-muted data-active:text-primary text-muted-foreground">ERP customer</TabsTrigger>}
                 {canSendMessages && <TabsTrigger value="calls" className="data-active:bg-muted data-active:text-primary text-muted-foreground">Calls</TabsTrigger>}
               </TabsList>
 
@@ -555,6 +557,10 @@ export function ContactDetailView({
                   </Button>
                 </div>
               </TabsContent>
+
+              {isOwner && contactId && open && <TabsContent value="erp-customer" className="flex-1 overflow-y-auto px-4 py-3">
+                <CustomerMasterPanel key={contactId} contactId={contactId}/>
+              </TabsContent>}
 
               {/* Tags Tab */}
               <TabsContent value="tags" className="flex-1 overflow-y-auto px-4 py-3">

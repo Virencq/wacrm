@@ -40,7 +40,7 @@ npm ci
 
 Edit `.env.local` and configure the Supabase URL, public key, service-role key, encryption key and Meta App Secret. Do not commit this file or expose server-side secrets to browser code.
 
-Apply the Supabase migrations (including 061 through 073 for AgentsOS and the sales command centre) **before** starting the updated application:
+Apply the Supabase migrations (including 061 through 078 for AgentsOS, the sales command centre and ERPNext customer master) **before** starting the updated application:
 
 ```powershell
 npx supabase login
@@ -71,6 +71,10 @@ Apply [071](supabase/migrations/071_company_protection.sql) after 070 before sta
 Apply [migration 068](supabase/migrations/068_sales_handoff.sql) after 067. Under **Settings → Team members**, an owner or admin can choose **Transfer work** beside another agent or admin. Review the counts and select an agent, admin or owner in this workspace. The transfer moves all currently open deals and open or pending chats. Deal ratings and follow-up dates stay in place. Closed deals retain their historical assignees.
 
 **Also remove this member** is off by default. When selected, removal and transfer run in one transaction. The normal removal process clears residual chat assignments, including closed chats. If counts change, reopen the preview. The separate removal action remains available for immediate access revocation and leaves outstanding assignments unassigned. Use a test database for the rollback checks in `supabase/ci/verify-sales-workspace.sql`.
+
+## ERPNext customer master
+
+Owners can link several WACRM contacts to the same ERPNext Customer, mirror verified contact and address fields, and refresh approved links while preserving WhatsApp and sales history. Apply migration 078 and see [customer master setup](docs/erpnext-customer-master.md). ERPNext remains authoritative for the commercial master.
 
 ## Quotations
 

@@ -1,10 +1,10 @@
--- Transactional smoke test for migrations 061–071 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–078 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
   owner_user uuid:=gen_random_uuid(); agent_user uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid();
   quote_key uuid:=gen_random_uuid();
-  tenant uuid; other_tenant uuid; rep uuid; pipeline uuid; deal uuid; contact uuid;
+  tenant uuid; other_tenant uuid; rep uuid; pipeline uuid; deal uuid; contact uuid; second_contact uuid; master_id uuid;
   due timestamptz:=now()+interval '1 day';
   rescheduled timestamptz:=now()+interval '2 days';
   event jsonb; first_result jsonb; result jsonb; snapshot jsonb;
@@ -42,7 +42,33 @@ begin
       raise exception 'Context missing or leaked across accounts';
     end if;
 
-    insert into public.quotation_requests(id,account_id,deal_id,contact_id,customer,author,author_name,revision,state,offer)
+    -- Explicit owner-approved master links must preserve the original contact
+    -- while allowing two people to select the same ERPNext Customer.
+    insert into public.contacts(account_id,user_id,phone,name)
+      values(tenant,owner_user,'+15550107777','Second buyer') returning id into second_contact;
+    master_id:=public.import_erp_customer(tenant,owner_user,contact,null,
+      '{"name":"ERP-TEST","customer_name":"Test hospital","gstin":"fixture"}',
+      '{"name":"Buyer","first_name":"Buyer"}',
+      '[{"name":"Billing","city":"Bhiwani"}]');
+    if public.import_erp_customer(tenant,owner_user,second_contact,null,
+      '{"name":"ERP-TEST","customer_name":"Test hospital","gstin":"fixture"}',
+      null,'[{"name":"Shipping","city":"Delhi"}]') is distinct from master_id
+      or (select count(*) from public.erp_customer_contacts where account_id=tenant)<>2
+      or (select count(*) from public.erp_customers where account_id=tenant)<>1
+      or (select count(*) from public.erp_customer_addresses where account_id=tenant)<>2 then
+      raise exception 'Customer master did not reuse customer and retain addresses';
+    end if;
+    begin
+      perform public.import_erp_customer(other_tenant,other_user,contact,null,
+        '{"name":"ERP-TEST","customer_name":"Foreign"}',null,'[]');
+      raise exception 'Cross-tenant contact link accepted';
+    exception when insufficient_privilege then null; end;
+    begin
+      perform public.import_erp_customer(tenant,agent_user,contact,'ERP-TEST',
+        '{"name":"ERP-OTHER","customer_name":"Foreign"}',null,'[]');
+      raise exception 'Agent changed verified link';
+    exception when insufficient_privilege then null; end;
+        insert into public.quotation_requests(id,account_id,deal_id,contact_id,customer,author,author_name,revision,state,offer)
       values(quote_key,tenant,deal,contact,'Test customer',agent_user,'Sales agent',1,'issuing',
       '{"gross":14000000,"total":13440000}'::jsonb);
     perform public.finish_quotation(tenant,quote_key,'TEST-1',current_date+15);
@@ -113,6 +139,13 @@ begin
       raise exception 'Temperature filter mismatch';
     end if;
     if not exists(select from public.contacts where id=contact) then raise exception 'Assigned customer missing'; end if;
+    if public.crm_erp_customer(contact) is distinct from 'ERP-TEST'
+      or public.crm_erp_customer(second_contact) is not null
+      or exists(select from public.erp_customers)
+      or exists(select from public.erp_customer_contacts)
+      or exists(select from public.erp_customer_addresses) then
+      raise exception 'Agent customer master scope incorrect';
+    end if;
     update public.contacts set phone='+15550001000' where id=contact;
     if found then raise exception 'Agent changed contact number'; end if;
     begin
@@ -147,6 +180,7 @@ begin
        or exists(select 1 from public.call_logs where contact_id=contact) then
       raise exception 'Reassignment leaked deal or call history';
     end if;
+    if public.crm_erp_customer(contact) is not null then raise exception 'Reassigned customer master leaked'; end if;
     if exists(select 1 from public.quotation_requests where id=quote_key) then
       raise exception 'Reassigned quotation leaked';
     end if;
