@@ -1,4 +1,5 @@
 import { isUuid } from '@/lib/api/v1/pagination';
+import { captureSalesEvent } from '../customers/customer-capture';
 
 const STATUSES = ['completed', 'no_answer', 'busy', 'failed', 'cancelled'];
 const STAGES = ['new', 'qualified', 'opt_out', 'note'];
@@ -58,7 +59,10 @@ export function validateSalesEvent(input: unknown, accountId: string) {
       ))
   )
     return null;
+  let customerCapture;
+  try { customerCapture = captureSalesEvent(b); } catch { return null; }
   return {
+    customer_capture: customerCapture,
     account_id: accountId,
     phone: b.phone,
     event_id: b.event_id,

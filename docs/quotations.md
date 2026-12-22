@@ -24,7 +24,7 @@ Use **Quotations and approvals → Needs attention**. The daily report links to 
 
 ## Configure on a test site first
 
-Apply migrations through 078, restart the updated server, and use a test ERPNext company. Existing reporting keys remain read-only. Provide a separate restricted server credential for reading Item Price, Customer and Quotation, and for creating, submitting and printing quotations. Do not grant sales staff access to this credential or the confidential pricing fields. Configure the ERPNext user for only the intended company and price list.
+Apply migrations through 079, restart the updated server, and use a test ERPNext company. Existing reporting keys remain read-only. Provide a separate restricted server credential for reading Item Price, Customer and Quotation, and for creating, submitting and printing quotations. Do not grant sales staff access to this credential or the confidential pricing fields. Configure the ERPNext user for only the intended company and price list.
 
 Set the following on the factory server in .env.local. Replace all examples. The first three settings are shared with the owner report. Never commit secrets.
 

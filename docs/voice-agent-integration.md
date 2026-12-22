@@ -150,3 +150,44 @@ orders, deliveries, invoices, receivables and accounting. WACRM deal value is
 an opportunity estimate, and won deal counts are not accounting revenue.
 The read endpoints are ready for the AgentsOS worker to consume; its
 deployment/configuration must be updated and validated separately.
+
+### Structured customer capture (migration 079)
+
+The existing `POST /api/v1/calls/sales` request can optionally contain a
+`customer_capture` object with ERPNext field names. Example addition to a
+completed, relevant sales event:
+
+```json
+{
+  "customer_capture": {
+    "customer": {
+      "customer_name": "Sunrise Hospital",
+      "customer_type": "Company"
+    },
+    "contact": {
+      "full_name": "Dr Sharma",
+      "designation": "Surgeon"
+    },
+    "address": {
+      "city": "Hyderabad",
+      "state": "Telangana"
+    }
+  }
+}
+```
+
+Extract only explicitly stated or confirmed values from the caller's turns.
+Omit uncertain or missing fields, and do not guess tax or commercial values.
+The original event's phone number remains authoritative; a number extracted
+from the conversation cannot replace it. Product and enquiry stay in the
+existing opportunity fields. Legacy `company`, `name`, `email`, and optional
+`city`/`state` also populate drafts. Unknown/malformed optional enrichment
+fields are ignored rather than preventing call receipt. The server validates
+allowed field names, protects verified ERPNext records and fills only empty
+draft fields. Repeated call event IDs cannot apply a second enrichment; the
+existing call transaction and follow-up rules remain in force. No automatic
+matching is performed between two companies, even with identical names.
+Manual adjustments and confirmed duplicate merge are owner-only.
+
+Deploy migration 079 before the updated WACRM server. The readiness endpoint
+advertises `customer_capture`; the sender can retain its legacy payload.

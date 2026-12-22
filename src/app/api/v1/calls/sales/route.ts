@@ -48,7 +48,8 @@ export async function GET(request: Request) {
       )
     )
       return fail('bad_request', 'Check New Lead and Qualified stages', 409);
-    return ok({ ready: true, account_id: ctx.accountId });
+    const master = await ctx.supabase.from('erp_customers').select('merged_into').eq('account_id', ctx.accountId).limit(1);
+    return ok({ ready: true, account_id: ctx.accountId, customer_capture: !master.error });
   } catch (err) {
     return toApiErrorResponse(err);
   }
@@ -81,6 +82,8 @@ export async function POST(request: Request) {
         'Apply migration 063 before syncing sales calls',
         503
       );
+    const master = await ctx.supabase.from('erp_customers').select('merged_into').eq('account_id', ctx.accountId).limit(1);
+    if (master.error) return fail('unavailable', 'Apply migration 079 before syncing customer drafts', 503);
     const { data, error } = await ctx.supabase.rpc('agentsos_call_v1', {
       a: ctx.accountId,
       body,

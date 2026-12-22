@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { DealForm } from '@/components/pipelines/deal-form';
 import type { PipelineStage } from '@/types';
 import { ContactCallHistory } from './contact-call-history';
-import { CustomerMasterPanel } from './customer-master-panel';
+import { CustomerMasterPanel, CustomerMasterPreview } from './customer-master-panel';
 import { formatCurrency } from '@/lib/currency';
 import { toast } from 'sonner';
 import type { Contact, Tag, ContactNote, CustomField, Deal, MessageTemplate } from '@/types';
@@ -508,6 +508,7 @@ export function ContactDetailView({
               {/* Details Tab */}
               <TabsContent value="details" className="flex-1 overflow-y-auto px-4 py-3">
                 <div className="space-y-3">
+                  {!isOwner && contactId && open && canSendMessages && <CustomerMasterPreview key={contactId} contactId={contactId}/>}
                   <div className="space-y-1.5">
                     <Label className="text-muted-foreground text-xs">{t('name')}</Label>
                     <Input

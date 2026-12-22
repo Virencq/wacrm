@@ -22,6 +22,15 @@ describe('AgentsOS sales event contract', () => {
       started_at: '2026-12-17T04:30:00.000Z',
     });
   });
+  it('captures ERPNext draft fields and keeps the caller phone authoritative', () => {
+    expect(validateSalesEvent({...base,company:'Sunrise Hospital',customer_capture:{
+      contact:{designation:'Purchase manager',mobile_no:'+919000000000'},
+      address:{city:'Jaipur',state:'Rajasthan'},
+    }},account)).toMatchObject({phone:base.phone,customer_capture:{
+      customer:{customer_name:'Sunrise Hospital'},contact:{designation:'Purchase manager'},
+      address:{city:'Jaipur',state:'Rajasthan'},
+    }});
+  });
   it('supports attempted calls without requiring a recording link', () => {
     expect(
       validateSalesEvent(

@@ -1,10 +1,10 @@
--- Transactional smoke test for migrations 061–078 on a fresh Supabase test DB.
+-- Transactional smoke test for migrations 061–079 on a fresh Supabase test DB.
 -- One statement for supabase db query; a private exception rolls back fixtures.
 do $$
 declare
   owner_user uuid:=gen_random_uuid(); agent_user uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid();
   quote_key uuid:=gen_random_uuid();
-  tenant uuid; other_tenant uuid; rep uuid; pipeline uuid; deal uuid; contact uuid; second_contact uuid; master_id uuid;
+  tenant uuid; other_tenant uuid; rep uuid; pipeline uuid; deal uuid; contact uuid; second_contact uuid; master_id uuid; hyd_contact uuid; raj_contact uuid; duplicate_contact uuid; hyd_master uuid; raj_master uuid; duplicate_master uuid;
   due timestamptz:=now()+interval '1 day';
   rescheduled timestamptz:=now()+interval '2 days';
   event jsonb; first_result jsonb; result jsonb; snapshot jsonb;
@@ -29,7 +29,8 @@ begin
     insert into public.pipelines(account_id,user_id,name) values(tenant,owner_user,'Sales Pipeline') returning id into pipeline;
     insert into public.pipeline_stages(pipeline_id,name,position) values(pipeline,'New Lead',0),(pipeline,'Qualified',1);
     event:=jsonb_build_object('event_id',repeat('a',64),'phone',tel,'stage','new','summary','Initial call',
-      'started_at',now(),'follow_up',due,'link','http://localhost:3005/workflow/1/run/1');
+      'started_at',now(),'follow_up',due,'link','http://localhost:3005/workflow/1/run/1',
+      'customer_capture','{"customer":{"customer_name":"Example Hospital"},"contact":{"designation":"Buyer"},"address":{"city":"Bhiwani","state":"Haryana"}}'::jsonb);
     first_result:=public.agentsos_call_v1(tenant,event);
     deal:=(first_result->>'deal_id')::uuid;
     contact:=(first_result->>'contact_id')::uuid;
@@ -37,6 +38,17 @@ begin
        or first_result is distinct from public.agentsos_call_v1(tenant,event) then
       raise exception 'Call retry/assignment failed';
     end if;
+    if not exists(select 1 from public.erp_customer_contacts l join public.erp_customers c
+      on c.id=l.customer_id and c.account_id=l.account_id
+      join public.erp_customer_addresses loc on loc.customer_id=c.id and loc.account_id=c.account_id
+      where l.contact_id=contact and c.erpnext_customer_id is null and c.customer_name='Example Hospital'
+        and l.fields->>'designation'='Buyer' and loc.fields->>'city'='Bhiwani') then
+      raise exception 'Call did not populate ERPNext-compatible draft';
+    end if;
+    perform public.agentsos_call_v1(tenant,event||jsonb_build_object('customer_capture',
+      '{"customer":{"customer_name":"Wrong replay"},"address":{"city":"Wrong city"}}'::jsonb));
+    if not exists(select 1 from public.erp_customer_contacts l join public.erp_customers c on c.id=l.customer_id
+      where l.contact_id=contact and c.customer_name='Example Hospital') then raise exception 'Replay changed draft'; end if;
     if jsonb_array_length(public.agentsos_contact_context(tenant,tel)->'open_deals')<>1
       or public.agentsos_contact_context(other_tenant,tel)->'contact' is distinct from 'null'::jsonb then
       raise exception 'Context missing or leaked across accounts';
@@ -49,13 +61,13 @@ begin
     master_id:=public.import_erp_customer(tenant,owner_user,contact,null,
       '{"name":"ERP-TEST","customer_name":"Test hospital","gstin":"fixture"}',
       '{"name":"Buyer","first_name":"Buyer"}',
-      '[{"name":"Billing","city":"Bhiwani"}]');
+      '[{"name":"Billing","city":"Bhiwani"}]',false,(select customer_id from public.erp_customer_contacts where account_id=tenant and contact_id=contact));
     if public.import_erp_customer(tenant,owner_user,second_contact,null,
       '{"name":"ERP-TEST","customer_name":"Test hospital","gstin":"fixture"}',
       null,'[{"name":"Shipping","city":"Delhi"}]') is distinct from master_id
       or (select count(*) from public.erp_customer_contacts where account_id=tenant)<>2
-      or (select count(*) from public.erp_customers where account_id=tenant)<>1
-      or (select count(*) from public.erp_customer_addresses where account_id=tenant)<>2 then
+      or (select count(*) from public.erp_customers where account_id=tenant and merged_into is null)<>1
+      or (select count(*) from public.erp_customer_addresses where account_id=tenant and customer_id=master_id)<>2 then
       raise exception 'Customer master did not reuse customer and retain addresses';
     end if;
     begin
@@ -67,6 +79,29 @@ begin
       perform public.import_erp_customer(tenant,agent_user,contact,'ERP-TEST',
         '{"name":"ERP-OTHER","customer_name":"Foreign"}',null,'[]');
       raise exception 'Agent changed verified link';
+    exception when insufficient_privilege then null; end;
+        -- Identically named companies in different locations are independent.
+    insert into public.contacts(account_id,user_id,phone,name) values(tenant,owner_user,'+15550106661','Hyderabad buyer') returning id into hyd_contact;
+    insert into public.contacts(account_id,user_id,phone,name) values(tenant,owner_user,'+15550106662','Rajasthan buyer') returning id into raj_contact;
+    insert into public.contacts(account_id,user_id,phone,name) values(tenant,owner_user,'+15550106663','Hyderabad second buyer') returning id into duplicate_contact;
+    hyd_master:=public.save_customer_draft(tenant,owner_user,hyd_contact,'{"customer":{"customer_name":"Sunrise Hospital"},"address":{"city":"Hyderabad","state":"Telangana"}}',null);
+    raj_master:=public.save_customer_draft(tenant,owner_user,raj_contact,'{"customer":{"customer_name":"Sunrise Hospital"},"address":{"city":"Jaipur","state":"Rajasthan"}}',null);
+    duplicate_master:=public.save_customer_draft(tenant,owner_user,duplicate_contact,'{"customer":{"customer_name":"Sunrise Hospital"},"address":{"city":"Hyderabad","state":"Telangana"}}',null);
+    if hyd_master=raj_master or duplicate_master=hyd_master then raise exception 'Company name auto-merged'; end if;
+    begin
+      perform public.merge_customer_drafts(tenant,agent_user,duplicate_master,hyd_master);
+      raise exception 'Agent merged customer';
+    exception when insufficient_privilege then null; end;
+    perform public.merge_customer_drafts(tenant,owner_user,duplicate_master,hyd_master);
+    if (select customer_id from public.erp_customer_contacts where contact_id=duplicate_contact) is distinct from hyd_master
+      or (select customer_id from public.erp_customer_contacts where contact_id=raj_contact) is distinct from raj_master
+      or (select merged_into from public.erp_customers where id=duplicate_master) is distinct from hyd_master
+      or not exists(select 1 from public.contacts where id=duplicate_contact and phone='+15550106663') then
+      raise exception 'Manual merge lost location separation or phone identity';
+    end if;
+    begin
+      perform public.merge_customer_drafts(tenant,owner_user,master_id,hyd_master);
+      raise exception 'Verified customer was merged';
     exception when insufficient_privilege then null; end;
         insert into public.quotation_requests(id,account_id,deal_id,contact_id,customer,author,author_name,revision,state,offer)
       values(quote_key,tenant,deal,contact,'Test customer',agent_user,'Sales agent',1,'issuing',
@@ -141,6 +176,7 @@ begin
     if not exists(select from public.contacts where id=contact) then raise exception 'Assigned customer missing'; end if;
     if public.crm_erp_customer(contact) is distinct from 'ERP-TEST'
       or public.crm_erp_customer(second_contact) is not null
+      or public.crm_customer_preview(second_contact) is not null
       or exists(select from public.erp_customers)
       or exists(select from public.erp_customer_contacts)
       or exists(select from public.erp_customer_addresses) then

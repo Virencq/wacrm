@@ -40,7 +40,7 @@ npm ci
 
 Edit `.env.local` and configure the Supabase URL, public key, service-role key, encryption key and Meta App Secret. Do not commit this file or expose server-side secrets to browser code.
 
-Apply the Supabase migrations (including 061 through 078 for AgentsOS, the sales command centre and ERPNext customer master) **before** starting the updated application:
+Apply the Supabase migrations (including 061 through 079 for AgentsOS, the sales command centre and ERPNext customer master) **before** starting the updated application:
 
 ```powershell
 npx supabase login
@@ -74,7 +74,7 @@ Apply [migration 068](supabase/migrations/068_sales_handoff.sql) after 067. Unde
 
 ## ERPNext customer master
 
-Owners can link several WACRM contacts to the same ERPNext Customer, mirror verified contact and address fields, and refresh approved links while preserving WhatsApp and sales history. Apply migration 078 and see [customer master setup](docs/erpnext-customer-master.md). ERPNext remains authoritative for the commercial master.
+Owners can link several WACRM contacts to the same ERPNext Customer, mirror verified contact and address fields, and refresh approved links while preserving WhatsApp and sales history. Apply migrations 078–079 and see [customer master setup](docs/erpnext-customer-master.md). ERPNext remains authoritative for the verified commercial master. Local drafts are populated from relevant calls; identical company names stay separate unless the owner explicitly merges drafts.
 
 ## Quotations
 

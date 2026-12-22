@@ -94,3 +94,39 @@ quotations resolve an assigned contact's chosen customer ID.
 
 Run `npm test` and `npm run typecheck`, plus the sales verification SQL on
 a disposable database, before enabling the integration in production.
+
+## Customer drafts and manual duplicate handling (migration 079)
+
+Migration 079 adopts the same data model before ERPNext verification:
+Customer may have a local UUID with no ERPNext document name; Contact
+remains the telephone-specific record; Address has its own local UUID until
+verified. Existing contacts with a recorded company are backfilled as
+separate drafts unless already linked. New relevant completed AgentsOS calls
+create/enrich a draft transactionally. Existing call receipt idempotency,
+contact IDs, phone numbers and conversation history are retained.
+
+**No name-based matching.** Sunrise Hospital in Hyderabad and Sunrise
+Hospital in Jaipur remain distinct even if the names match exactly.
+Owners can open Contacts → ERP customer, review or edit draft fields, and
+expand **Manually merge a duplicate**. Search for the desired destination,
+review city/state and local or ERPNext ID, and explicitly confirm. Merge moves
+customer links, not people or conversation histories. The archived source
+retains its fields and original address snapshots; conflicting values on
+the destination are not automatically overwritten. Draft-to-draft merges
+retain each contact's address. Drafts may merge into a verified Customer,
+but no unverified draft values are written into ERPNext. Two different
+verified ERPNext customer IDs cannot be merged here. Reconcile those in
+ERPNext first. There is no one-click undo; check the destination before merging.
+
+Owners can also explicitly link a draft to an existing verified ERPNext
+Customer. All the draft's linked people then point to that master; captured
+person information stays unverified unless the corresponding ERPNext Contact
+is provided. Agents can see only a nonfinancial summary for assigned phones.
+Draft creation in ERPNext itself still requires the owner's commercial process.
+
+AgentsOS can send `customer_capture` as described in
+[voice-agent integration](voice-agent-integration.md). Legacy company/name/email
+fields are already used; richer transcript extraction requires the sender
+to populate this object. No speculative extraction from old call summaries
+is performed. Automated capture fills draft blanks only, never changes
+verified master data or caller phone identity, and does not merge companies.
