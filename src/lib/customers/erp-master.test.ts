@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { erpMaster } from './erp-master';
-const env = { WACRM_ERP_URL: 'https://erp.example.test', WACRM_ERP_ACCOUNT_ID: 'workspace', WACRM_CUSTOMER_KEY: 'key', WACRM_CUSTOMER_SECRET: 'secret' };
+const env: NodeJS.ProcessEnv = {
+  NODE_ENV: 'test',
+  WACRM_ERP_URL: 'https://erp.example.test', WACRM_ERP_ACCOUNT_ID: 'workspace', WACRM_CUSTOMER_KEY: 'key', WACRM_CUSTOMER_SECRET: 'secret' };
 const links = [{ link_doctype: 'Customer', link_name: 'CUST-1' }];
 const fixtures: Record<string, unknown> = {
   '/api/resource/Customer/CUST-1': { name: 'CUST-1', customer_name: 'Test Hospital', customer_type: 'Company', customer_group: 'Hospitals', territory: 'India', gstin: 'GST-FIXTURE', customer_primary_address: 'Billing', disabled: 0, internal_secret: 'not mirrored' },

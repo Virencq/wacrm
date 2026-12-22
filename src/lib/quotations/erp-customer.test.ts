@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { quotationERP } from './erp';
-const env = {
+const env: NodeJS.ProcessEnv = {
+  NODE_ENV: 'test',
   WACRM_ERP_ACCOUNT_ID: 'a', WACRM_ERP_COMPANY: 'Company',
   WACRM_ERP_PRICE_LIST: 'General Selling', WACRM_ERP_URL: 'https://erp.example.test',
   WACRM_QUOTE_KEY: 'key', WACRM_QUOTE_SECRET: 'secret',
