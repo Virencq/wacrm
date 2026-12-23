@@ -96,7 +96,10 @@ const navItems: NavItem[] = [
   { href: "/notifications", labelKey: "notifications", icon: Bell },
   { href: "/contacts", labelKey: "contacts", icon: Users },
   { href: "/pipelines", labelKey: "pipelines", icon: GitBranch },
+  { href: "/quotations", labelKey: "Quotations", icon: FileText },
   { href: "/broadcasts", labelKey: "broadcasts", icon: Radio },
+];
+const technicalNavItems: NavItem[] = [
   { href: "/automations", labelKey: "automations", icon: Zap },
   { href: "/flows", labelKey: "flows", icon: Workflow, beta: true },
   { href: "/agents", labelKey: "aiAgents", icon: Bot },
@@ -204,12 +207,12 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         {/* Logo row. On mobile we put a close button here; on desktop the
             close button is hidden since the sidebar is always-visible. */}
         <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-          <Link href="/dashboard" className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <Link href="/dashboard" className="flex min-w-0 items-center gap-2">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <MessageSquare className="h-4 w-4" />
             </div>
             <span className="min-w-0 truncate text-sm font-semibold text-foreground" title={account?.name || undefined}>
-              {accountRole === "agent" ? account?.name || t("title") : t("title")}
+              {account?.name || t("title")}
             </span>
           </Link>
           <button
@@ -226,6 +229,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         <nav className="flex-1 overflow-y-auto px-3 py-4">
           <ul className="flex flex-col gap-1">
             {(accountRole === "agent" ? agentNavItems : navItems).map((item) => {
+              if (item.href === "/quotations" && accountRole !== "owner" && accountRole !== "agent") return null;
               if (item.href === "/broadcasts" && profile?.account_role !== "owner" && profile?.account_role !== "admin") return null;
               const isActive =
                 pathname === item.href ||
@@ -285,6 +289,24 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               );
             })}
           </ul>
+
+          {accountRole && accountRole !== "agent" && (
+            <details className="mt-3" open={technicalNavItems.some(item => pathname.startsWith(item.href)) || undefined}>
+              <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted">Advanced tools</summary>
+              <ul className="mt-1 flex flex-col gap-1 pl-2">
+                {technicalNavItems.map(item => (
+                  <li key={item.href}>
+                    <Link href={item.href} className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm",
+                      pathname.startsWith(item.href) ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+                      <item.icon className="h-4 w-4 shrink-0" />
+                      <span>{t(item.labelKey)}</span>
+                      {item.beta && <span className="text-xs text-amber-400">{t("beta")}</span>}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
 
           <div className="my-4 border-t border-border" />
 

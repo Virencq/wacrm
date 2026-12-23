@@ -28,10 +28,10 @@ const tabs = {
   approval: 'Quote attention',
 };
 const colors = {
-  hot: 'bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-200',
-  warm: 'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
-  cold: 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200',
-  unrated: 'bg-muted text-muted-foreground',
+  hot: 'border border-rose-400/50 bg-rose-100 text-rose-900 dark:bg-rose-900/60 dark:text-rose-100',
+  warm: 'border border-amber-400/50 bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-100',
+  cold: 'border border-sky-400/50 bg-sky-100 text-sky-900 dark:bg-sky-900/60 dark:text-sky-100',
+  unrated: 'border border-border bg-muted text-foreground',
 };
 export type LeadFilter = keyof typeof tabs;
 export type Lead = {
@@ -133,7 +133,7 @@ function Temperature({ lead, refresh }: { lead: Lead; refresh: () => void }) {
         aria-label={`Lead rating for ${leadCard(lead).heading}`}
         value={lead.lead_temperature ?? 'unrated'}
         onChange={(e) => void change(e.target.value)}
-        className="cursor-pointer appearance-none rounded-full bg-transparent py-2 pr-7 pl-3 focus-visible:ring-2"
+        className="cursor-pointer appearance-none rounded-full bg-transparent py-1.5 pr-7 pl-3 focus-visible:ring-2"
       >
         {(['unrated', 'hot', 'warm', 'cold'] as const).map((k) => (
           <option className="bg-background text-foreground" key={k} value={k}>
@@ -183,24 +183,9 @@ export function MyLeads({
   const list = data?.queue ?? [];
   const newFilters = (['new', 'overdue', 'quoted', 'approval'] as const).filter(key => typeof data?.[key] === 'number');
   return (
-    <div className="w-full space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{heading}</h1>
-          {name && <p className="text-muted-foreground mt-1 text-sm">{name}</p>}
-        </div>
-        <div className="flex items-center gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={refresh}
-            disabled={busy}
-            aria-label="Refresh leads"
-          >
-            <RefreshCw className="size-4" />
-          </Button>
-        </div>
-      </header>
+    <div className="w-full space-y-3">
+      <h2 className="sr-only">{heading}{name ? ' · ' + name : ''}</h2>
+      {(error || !data) && <Button variant="outline" size="sm" onClick={refresh} disabled={busy}>Refresh</Button>}
       {error ? (
         <p role="alert">
           Your leads could not load. Refresh or contact your administrator.
@@ -247,6 +232,8 @@ export function MyLeads({
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">My leads <span className="text-muted-foreground text-xs font-normal">({data.open} open)</span></h2>
+            <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={refresh} disabled={busy} aria-label="Refresh leads"><RefreshCw className="size-4" /></Button>
             <select aria-label="Filter leads" value={filter} onChange={(e) => choose(e.target.value as LeadFilter)}
               className="max-w-full rounded-md border bg-background px-3 py-2 text-sm">
               <option value="all">All ({data.open})</option>
@@ -261,6 +248,7 @@ export function MyLeads({
                 )}
               </optgroup>
             </select>
+            </div>
           </div>
           <div className="text-muted-foreground flex flex-wrap justify-between gap-2 text-xs">
             <span>Due first · Scheduled callbacks in time order · IST</span>
@@ -304,13 +292,13 @@ export function MyLeads({
                   : null;
                 const card = leadCard(item);
                 return (
-                  <li key={item.id} className="p-4 sm:p-5">
-                    <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(13rem,auto)] lg:items-start">
-                      <div className="min-w-0 space-y-2">
-                        {index === 0 && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary text-xs font-medium">Next recommended lead</p>}
+                  <li key={item.id} className="px-3 py-3 sm:px-4">
+                    <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,20rem)] lg:items-start">
+                      <div className="min-w-0 space-y-1">
+                        {index === 0 && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary dark:text-violet-300 text-xs font-medium">Next recommended lead</p>}
                         <div>
                           {card.useEnquiryHeadline && <p className="text-muted-foreground text-xs">Recorded enquiry · confirm requirement</p>}
-                          <button type="button" className="text-primary block max-w-full text-left text-lg font-semibold leading-snug break-words hover:underline focus-visible:ring-2" onClick={() => edit(item)}>{card.heading}</button>
+                          <button type="button" className="text-foreground block max-w-full text-left text-base font-semibold leading-snug break-words hover:underline focus-visible:ring-2" onClick={() => edit(item)}>{card.heading}</button>
                         </div>
                         <div className="text-sm flex flex-wrap items-center gap-x-2 gap-y-1 break-words" aria-label="Customer and location">
                           {card.people.length ? card.people.map((part, i) => <span key={part} className={i === 0 ? 'font-medium text-foreground' : 'text-muted-foreground'}>{i > 0 && <span aria-hidden className="pr-2">·</span>}{part}</span>) : <span className="text-muted-foreground">Customer details pending</span>}
@@ -332,6 +320,7 @@ export function MyLeads({
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          {card.missingCustomer.length > 0 && <span className="font-medium text-amber-800 dark:text-amber-300">{card.missingCustomer.join(" & ")} to confirm</span>}
                           {item.stage && <span className="font-medium text-muted-foreground">{item.stage}</span>}
                           {card.quote && <span className={item.quotation_state === 'issued' ? 'font-medium text-emerald-700 dark:text-emerald-300' : 'font-medium text-muted-foreground'}>{card.quote}</span>}
                         </div>
@@ -349,11 +338,14 @@ export function MyLeads({
                             <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Full enquiry notes</summary>
                             <p className="mt-1 whitespace-pre-wrap break-words text-sm">{card.fullNotes}</p>
                           </details>}
-                          {call && <a className="text-primary underline" href={call} target="_blank" rel="noopener noreferrer">Last AgentsOS call</a>}
+                          {call && <>
+                            <a className="text-primary dark:text-violet-300 underline" href={`/api/agentos/media?deal=${encodeURIComponent(item.id)}&artifact=recording`} target="_blank" rel="noopener noreferrer">Recording</a>
+                            <a className="text-primary dark:text-violet-300 underline" href={`/api/agentos/media?deal=${encodeURIComponent(item.id)}&artifact=transcript`} target="_blank" rel="noopener noreferrer">Transcript</a>
+                          </>}
                         </div>
                       </div>
-                      <div className="min-w-0 space-y-3 lg:border-l lg:pl-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2 lg:items-start lg:flex-col">
+                      <div className="min-w-0 space-y-2 lg:border-l lg:pl-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <p className="text-muted-foreground text-xs">Next follow-up</p>
                             <p className={`text-sm font-semibold ${item.bucket === 0 ? 'text-rose-700 dark:text-rose-300' : 'text-foreground'}`}>
@@ -363,9 +355,9 @@ export function MyLeads({
                           </div>
                           <Temperature lead={item} refresh={refresh} />
                         </div>
-                        <div className="rounded-md bg-muted/50 p-2 text-sm"><p className="text-xs text-muted-foreground">Recommended next action</p><p className="font-medium">{card.nextAction}</p></div>
-                        <div className="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
-                          <Button size="sm" className="lg:w-full" onClick={() => action(item, time ? 'complete' : 'reschedule')}>
+                        <div className="text-sm"><p className="text-xs text-muted-foreground">Recommended next action</p><p className="font-medium">{card.nextAction}</p></div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button size="sm" onClick={() => action(item, time ? 'complete' : 'reschedule')}>
                             {time ? 'Record outcome' : 'Schedule follow-up'}
                           </Button>
                           <div className="flex flex-wrap items-center gap-2">
@@ -377,6 +369,7 @@ export function MyLeads({
                               <div className="absolute right-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg">
                                 {time && <Button size="sm" variant="ghost" className="justify-start" onClick={() => action(item, 'reschedule')}>Reschedule</Button>}
                                 <Button size="sm" variant="ghost" className="justify-start" onClick={() => edit(item)}>Deal details</Button>
+                                {call && <a href={call} target="_blank" rel="noopener noreferrer" className="px-3 py-2 text-sm underline">Open in AgentOS</a>}
                               </div>
                             </details>
                           </div>

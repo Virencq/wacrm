@@ -64,7 +64,9 @@ export function leadCard(input: LeadCardInput) {
   const context = input.customer_context;
   const buyer = identity(context?.contact_name) || identity(input.contact_name);
   const company = identity(context?.customer_name) || identity(input.company);
-  const location = unique([clean(context?.city), clean(context?.state)]).join(', ');
+  const city = clean(context?.city);
+  const location = unique([city, clean(context?.state)]).join(', ');
+  const missingCustomer = [!company ? 'Company' : '', !city ? 'City' : ''].filter(Boolean);
   const people = unique([company, buyer, clean(context?.designation), location, clean(context?.customer_type)]);
   const title = clean(input.title);
   const recordedTitle = /^(?:AgentsOS call\s*#|(?:Price|Product) enquiry\s*·\s*Caller:)/i.test(title) || /\bCaller:/i.test(title);
@@ -98,16 +100,22 @@ export function leadCard(input: LeadCardInput) {
   const issued = input.last_issued_quote;
   const quoteTotal = typeof issued?.total_paise === 'number' && Number.isSafeInteger(issued.total_paise) && issued.total_paise >= 0
     ? issued.total_paise : null;
+  // Guidance only; never automatically issue a quotation.
+  const requestText = callSummary || previewText;
+  const asksForQuote = /\b(?:send|arrange|prepare|share|provide|need|request(?:ed|s)?|want|require(?:s)?|looking for)\b[^.!?]{0,65}\b(?:quotation|quote|pricing|price list)\b/i.test(requestText)
+    && !/\b(?:don't|do not|not|no)\s+(?:\w+\s+){0,3}(?:quotation|quote|pricing|price list)\b/i.test(requestText);
   const nextAction = input.phone_opted_out_at ? 'Do not call. Review permitted follow-up with owner.'
     : input.quotation_state === 'pending' ? 'Check owner approval before promising a price.'
     : input.quotation_state === 'issuing' || input.quotation_state === 'review' ? 'Check quotation status before sending.'
     : input.quotation_state === 'rejected' ? 'Review owner feedback before revising the quotation.'
     : input.quotation_state === 'issued' ? 'Follow up on the quotation and confirm purchase timeline.'
+    : asksForQuote ? 'Confirm product requirement and prepare quotation.'
+    : generic ? 'Confirm product requirement and missing customer details.'
     : input.bucket === 0 ? 'Contact customer and record the outcome.'
     : input.follow_up_at ? 'Contact customer at the scheduled time.'
     : 'Confirm requirement and schedule the next step.';
   return {
-    heading, useEnquiryHeadline: generic, people, preview, fullNotes, quote,
+    heading, useEnquiryHeadline: generic, people, missingCustomer, preview, fullNotes, quote,
     callSummary, recordedAt, quoteTotal, quoteValidTill: issued?.valid_till ?? null, nextAction,
     phone: input.phone_opted_out_at ? null : input.phone,
   };

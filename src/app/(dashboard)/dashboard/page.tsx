@@ -176,7 +176,7 @@ function OverviewDashboard() {
         </nav>
       )}
       {accountId && profile?.account_role === 'owner' && <CompanyProtection key={accountId} accountId={accountId} />}
-      {accountId && canSendMessages && <SalesWorkspace key={accountId} accountId={accountId} manager={canEditSettings} days={range} />}
+      {accountId && canSendMessages && <SalesWorkspace key={accountId} accountId={accountId} manager={canEditSettings} owner={profile?.account_role === 'owner'} days={range} />}
       {canEditSettings && (
         <details className="rounded-lg border bg-card p-3">
           <summary className="cursor-pointer font-semibold">Daily team activity</summary>

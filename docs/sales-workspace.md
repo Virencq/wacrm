@@ -24,3 +24,11 @@ Apply migration 082 after 081. The assigned queue now displays exact whole-queue
 Cards show the last issued quotation total before GST (not a unit price), validity, latest completed deal-linked call summary, last recorded activity and a rule-based recommended action. A pending revision does not overwrite the last issued amount. Customer type is shown when captured by the customer master. Quantity and requested purchase timeline remain in recorded enquiry text; neither is guessed. The existing ERPNext catalogue, WhatsApp quick replies, approval workflow and deal editor are reused.
 
 Agents can view their own configured daily follow-up and won-deal INR targets. Won deal value is CRM deal value, not invoiced revenue. All deal, call and quotation reads retain assignment and tenant RLS; target access is a no-argument caller-scoped function, not direct team-target access. Verify the migration smoke test and test the mobile layout with an agent account before deploying.
+
+## Compact dashboard refinement
+
+The sales cards show missing company/city, stronger rating colours, and request-based next-step suggestions. Recorded quote requests never bypass owner approval or opt-outs. Recording and transcript buttons use the existing assignment-authorized media endpoint; the signed-in AgentOS link remains under more actions. Media still requires the configured AgentOS media integration.
+
+The owner command centre shows open/hot/due/unassigned counts, team period performance, and existing quotation totals/pending approvals before the queue; advanced workspace tools are expandable. The sidebar displays the stored account name for both roles. Owners can change that name in Settings → Members; no installation-specific company name is hard-coded.
+
+Company Protection reads loss reviews and then the referenced deals separately under existing RLS instead of relying on a cached PostgREST relationship. On failure the owner sees the affected read and database error code rather than a claim that migration 071 is necessarily missing. Verify the deployed migration and schema cache if errors persist. This refinement introduces no database migration beyond the already-required migration 082.

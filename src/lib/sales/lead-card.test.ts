@@ -56,3 +56,17 @@ describe('sales execution details', () => {
     expect(leadCard({...base,quotation_state:'pending'}).nextAction).toContain('owner approval');
   });
 });
+
+describe('guided next actions and missing identity', () => {
+  it('recommends quotation preparation for the recorded request, without guessing the product', () => {
+    const card = leadCard({...base,title:'Phone enquiry',company:null,enquiry_notes:'I need an electric OT table. Please arrange the quotation and call back tomorrow.',bucket:0});
+    expect(card.nextAction).toBe('Confirm product requirement and prepare quotation.');
+    expect(card.missingCustomer).toEqual(['Company','City']);
+  });
+  it('keeps approval and opt-out rules ahead of recorded requests', () => {
+    const request = {...base,enquiry_notes:'Please send quotation.'};
+    expect(leadCard({...request,quotation_state:'pending'}).nextAction).toContain('owner approval');
+    expect(leadCard({...request,phone_opted_out_at:'2026-12-23'}).nextAction).toContain('Do not call');
+    expect(leadCard({...base,enquiry_notes:'Do not send a quotation.',bucket:0}).nextAction).not.toContain('prepare quotation');
+  });
+});

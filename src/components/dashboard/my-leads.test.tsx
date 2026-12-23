@@ -112,6 +112,12 @@ describe('employee lead queue', () => {
     for (const text of ['New enquiries today', 'Quoted leads', 'My daily targets', 'Last issued quote (before GST)', '1,34,400', 'Latest recorded call', 'Needs two tables by next month', 'Recommended next action', 'Follow up on the quotation'])
       expect(html).toContain(text);
   });
+  it('shows missing identity and uses assignment-authorized call media links', () => {
+    const html = render([{...item, company:null, customer_context:null, agentsos_link:'https://agentos.example.test/workflow/1/run/1'}]);
+    expect(html).toContain('Company &amp; City to confirm');
+    expect(html).toContain('/api/agentos/media?deal=1&amp;artifact=recording');
+    expect(html).toContain('/api/agentos/media?deal=1&amp;artifact=transcript');
+  });
   it('offers a way back from an empty due queue', () =>
     expect(render([])).toContain('Show all leads'));
 });

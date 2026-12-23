@@ -28,6 +28,7 @@ export function CompanyProtection({ accountId }: { accountId: string }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('Checking requests…');
   const [error, setError] = useState('');
+  const [readFailure, setReadFailure] = useState('');
   const revision = useRef(0);
   const refresh = useCallback(async () => {
     const token = ++revision.current;
@@ -37,7 +38,7 @@ export function CompanyProtection({ accountId }: { accountId: string }) {
         db
           .from('loss_reviews')
           .select(
-            'id,reason,competitor,requested_by,deals(title,value,currency)'
+            'id,deal_id,reason,competitor,requested_by'
           )
           .eq('account_id', accountId)
           .order('created_at')
@@ -59,10 +60,26 @@ export function CompanyProtection({ accountId }: { accountId: string }) {
           .maybeSingle(),
       ]);
       if (token !== revision.current) return;
-      if (policy.error || queue.error || log.error || people.error)
-        throw new Error();
+      const checks = [
+        ['Loss reviews', queue.error], ['Protection events', log.error],
+        ['Team profiles', people.error], ['Overdue policy', policy.error],
+      ] as const;
+      const failed = checks.filter(([, err]) => err);
+      if (failed.length || !queue.data || !log.data || !people.data) {
+        throw new Error(failed.map(([label, err]) => `${label}: ${err?.code || 'unavailable'}`).join('; ') || 'Incomplete database response');
+      }
+      // Avoid PostgREST's relationship cache for the loss-review → deal join.
+      // Both reads remain account-scoped and subject to the owner's existing RLS.
+      const dealIds = [...new Set(queue.data.map(row => row.deal_id))];
+      const dealRows = dealIds.length
+        ? await db.from('deals').select('id,title,value,currency').eq('account_id', accountId).in('id', dealIds)
+        : null;
+      if (token !== revision.current) return;
+      if (dealRows?.error) throw new Error('Reviewed deals: ' + (dealRows.error.code || 'unavailable'));
+      const byId = new Map<string, Review['deals']>(dealRows?.data?.map(row => [row.id, { title: row.title, value: row.value, currency: row.currency }]));
+      setReadFailure('');
       setOverdue(policy.data?.hours ?? 0);
-      setReviews(queue.data as unknown as Review[]);
+      setReviews(queue.data.map(row => ({ id: row.id, reason: row.reason, competitor: row.competitor, requested_by: row.requested_by, deals: byId.get(row.deal_id) ?? null })));
       setEvents(log.data);
       setNames(
         Object.fromEntries(people.data.map((p) => [p.user_id, p.full_name]))
@@ -72,9 +89,14 @@ export function CompanyProtection({ accountId }: { accountId: string }) {
           ? '25 or more loss requests'
           : queue.data.length + ' loss requests'
       );
-    } catch {
-      if (token === revision.current)
-        setNotice('Review unavailable. Check connection and migration 071.');
+    } catch (err) {
+      if (token === revision.current) {
+        setNotice('Review unavailable · expand to diagnose');
+        setReadFailure(err instanceof Error ? err.message : 'Database request failed');
+        setReviews([]);
+        setEvents([]);
+        setOverdue(null);
+      }
     }
   }, [accountId]);
   useEffect(() => {
@@ -140,7 +162,7 @@ export function CompanyProtection({ accountId }: { accountId: string }) {
       <div className="mt-4 space-y-3">
         <p>
           <Link className="underline" href="/settings?tab=members">
-            Transfer work and remove a member
+            Manage company name, team and work transfers
           </Link>{' '}
           · Revoke their softphone, email and other external access separately.
         </p>
@@ -162,6 +184,7 @@ export function CompanyProtection({ accountId }: { accountId: string }) {
             </select>
           </label>
         )}
+        {readFailure && <p role="alert" className="text-destructive">Could not load protection data ({readFailure}). Check the deployed database permissions, migration 071 and schema cache. No review actions are available until the data loads.</p>}
         {error && <p role="alert">{error}</p>}
         {reviews.map((r) => (
           <div

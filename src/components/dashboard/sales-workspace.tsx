@@ -19,6 +19,7 @@ import { DealForm } from '@/components/pipelines/deal-form';
 import { createClient } from '@/lib/supabase/client';
 import { signedInRunLink } from '@/lib/sales/run-link';
 import { leadCard } from '@/lib/sales/lead-card';
+import { rupees } from '@/lib/quotations/pricing';
 import type { Deal, PipelineStage } from '@/types';
 
 import { MyLeads, type LeadFilter, type PersonalQueue } from './my-leads';
@@ -34,6 +35,7 @@ type QueueItem = {
   follow_up_at: string | null;
   agentsos_link: string | null;
   phone_opted_out_at: string | null;
+  enquiry_notes?: string | null;
 };
 type Member = {
   id: string;
@@ -58,6 +60,7 @@ type Activity = {
     after?: Record<string, unknown>;
   };
 };
+type QuoteSummary = { pending: number; review: number; staff: { quotes: number; net: number }[] };
 type Overview = {
   open: number;
   due: number;
@@ -135,6 +138,7 @@ function ActivityLine({ event }: { event: Activity }) {
 export function SalesWorkspace({
   accountId,
   manager,
+  owner = false,
   name,
   days,
   initialFilter = 'all',
@@ -142,6 +146,7 @@ export function SalesWorkspace({
 }: {
   accountId: string;
   manager: boolean;
+  owner?: boolean;
   name?: string | null;
   days: number;
   initialFilter?: Filter;
@@ -152,6 +157,8 @@ export function SalesWorkspace({
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [offset, setOffset] = useState(0);
   const [teamUnavailable, setTeamUnavailable] = useState(false);
+  const [hotCount, setHotCount] = useState<number | null>(null);
+  const [quoteSummary, setQuoteSummary] = useState<QuoteSummary | null>(null);
   const [personal, setPersonal] = useState<PersonalQueue | null>(null);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState(false);
@@ -181,17 +188,24 @@ export function SalesWorkspace({
         ? await supabase.rpc('sales_workspace', { ...args, p_days: days })
         : await supabase.rpc('my_sales_queue', args);
       if (manager && value && !err) {
-        const agents = await supabase
-          .from('profiles')
-          .select('id')
-          .eq('account_id', accountId)
-          .eq('account_role', 'agent');
-        if (!active) return;
-        const ids = new Set(agents.data?.map((row) => row.id));
         const overview = value as Overview;
+        const dealIds = overview.queue.map(item => item.id);
+        const [agents, hot, quotes, notes] = await Promise.all([
+          supabase.from('profiles').select('id').eq('account_id', accountId).eq('account_role', 'agent'),
+          supabase.from('deals').select('id', { count: 'exact', head: true }).eq('account_id', accountId).eq('status', 'open').eq('lead_temperature', 'hot'),
+          owner ? supabase.rpc('quotation_summary', { p_days: days }) : Promise.resolve(null),
+          dealIds.length ? supabase.from('deals').select('id,notes').eq('account_id', accountId).in('id', dealIds) : Promise.resolve(null),
+        ]);
+        if (!active) return;
+        setHotCount(hot.error ? null : hot.count);
+        const summary = quotes?.data as QuoteSummary | null | undefined;
+        setQuoteSummary(quotes && !quotes.error && Array.isArray(summary?.staff) ? summary! : null);
+        const ids = new Set(agents.data?.map((row) => row.id));
+        const noteById = new Map<string, string | null>(notes?.data?.map(row => [row.id, typeof row.notes === 'string' ? row.notes : null]));
         setTeamUnavailable(!!agents.error);
         setData({
           ...overview,
+          queue: overview.queue.map(item => ({ ...item, enquiry_notes: noteById.get(item.id) ?? null })),
           team: overview.team.filter((row) => ids.has(row.id)),
         });
       }
@@ -226,7 +240,7 @@ export function SalesWorkspace({
     return () => {
       active = false;
     };
-  }, [supabase, accountId, manager, days, filter, offset, version]);
+  }, [supabase, accountId, manager, owner, days, filter, offset, version]);
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') refresh();
@@ -392,10 +406,11 @@ export function SalesWorkspace({
             </p>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
                 {[
                   ['Open', data.open, 'all'],
                   ['Due / overdue', data.due, 'due'],
+                  ['Hot leads', hotCount ?? 'Unavailable', null],
                   ['No next step', data.unscheduled, 'unscheduled'],
                   ...(manager
                     ? [['Unassigned', data.unassigned, 'unassigned']]
@@ -411,8 +426,8 @@ export function SalesWorkspace({
                     <p
                       className={
                         'mt-1 text-xl font-semibold tabular-nums ' +
-                        (key === 'due' && Number(count) > 0
-                          ? 'text-red-500'
+                        ((key === 'due' || key === 'unassigned' || label === 'Hot leads') && Number(count) > 0
+                          ? 'text-rose-700 dark:text-rose-300'
                           : '')
                       }
                     >
@@ -422,7 +437,7 @@ export function SalesWorkspace({
                       <button
                         type="button"
                         onClick={() => choose(key as Filter)}
-                        className="text-primary mt-1 text-xs hover:underline"
+                        className="text-primary dark:text-violet-300 mt-1 text-xs hover:underline"
                       >
                         View deals
                       </button>
@@ -437,6 +452,88 @@ export function SalesWorkspace({
                 </p>
               )}
 
+              <section className="rounded-lg border bg-card p-3">
+                <div>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold">Sales Team Performance</h3>
+                    {manager && (
+                      <Link
+                        className="text-sm underline underline-offset-4"
+                        href="/settings?tab=members"
+                      >
+                        Manage team
+                      </Link>
+                    )}
+                  </div>
+                  <div className="border-border overflow-x-auto rounded-lg border">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/50 text-muted-foreground">
+                        <tr>
+                          {[
+                            'Sales agent',
+                            'Open',
+                            'Due',
+                            'No date',
+                            'Completed',
+                            'Won',
+                          ].map((h) => (
+                            <th key={h} className="p-2 font-medium">
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {!data.team.length && (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              className="text-muted-foreground p-3"
+                            >
+                              {teamUnavailable
+                                ? 'Could not load sales agents. Refresh to retry.'
+                                : 'No sales agents yet. Invite an agent in Manage team.'}
+                            </td>
+                          </tr>
+                        )}
+                        {data.team.map((m) => (
+                          <tr className="border-border border-t" key={m.id}>
+                            <td className="p-2 font-medium">{m.name}</td>
+                            <td className="p-2">{m.open}</td>
+                            <td
+                              className={
+                                'p-2 ' +
+                                (m.due ? 'font-medium text-red-500' : '')
+                              }
+                            >
+                              {m.due}
+                            </td>
+                            <td className="p-2">{m.unscheduled}</td>
+                            <td className="p-2">{m.completed}</td>
+                            <td className="p-2">{m.won}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-muted-foreground mt-2 text-xs">
+                    Completed counts follow-ups recorded by each agent. Won
+                    counts deals currently assigned to them.
+                  </p>
+                </div>
+
+              </section>
+              {owner && <section className="rounded-lg border bg-card p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">Quotations and approvals</h3>
+                  <Link href="/quotations" className="text-sm underline">View quotations</Link>
+                </div>
+                {quoteSummary ? <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                  <span>Issued value (last {days} days, before GST): <strong>{rupees(quoteSummary.staff.reduce((sum, row) => sum + Number(row.net), 0) * 100)}</strong></span>
+                  <span>Awaiting approval: <strong className={quoteSummary.pending ? 'text-amber-700 dark:text-amber-300' : ''}>{quoteSummary.pending}</strong></span>
+                  <span>Issuing / review: <strong>{quoteSummary.review}</strong></span>
+                </div> : <p className="text-sm text-muted-foreground">Quotation summary unavailable. Open quotations to check status.</p>}
+              </section>}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-semibold">Follow-up queue</h3>
@@ -483,13 +580,15 @@ export function SalesWorkspace({
                             item.follow_up_at &&
                             Date.parse(item.follow_up_at) <= Date.now();
                           const callLink = signedInRunLink(item.agentsos_link);
+                          const card = leadCard({ ...item, company: null });
                           return (
                             <tr
                               key={item.id}
                               className="border-border border-t align-top"
                             >
                               <td className="min-w-40 p-3">
-                                <p className="font-medium">{leadCard({ ...item, company: null }).heading}</p>
+                                <p className="font-medium">{card.heading}</p>
+                                {card.preview && <p className="line-clamp-2 max-w-xl text-xs text-muted-foreground">{card.preview}</p>}
                                 <p className="text-muted-foreground text-xs">
                                   {item.contact_name ||
                                     item.phone ||
@@ -591,78 +690,8 @@ export function SalesWorkspace({
               </div>
 
               <details className="rounded-lg border bg-card p-3">
-                <summary className="cursor-pointer font-semibold">Team performance and recent activity</summary>
-              <div className="mt-4 grid gap-4 xl:grid-cols-2">
-                <div>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-semibold">Sales Team Performance</h3>
-                    {manager && (
-                      <Link
-                        className="text-sm underline underline-offset-4"
-                        href="/settings?tab=members"
-                      >
-                        Manage team
-                      </Link>
-                    )}
-                  </div>
-                  <div className="border-border overflow-x-auto rounded-lg border">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-muted/50 text-muted-foreground">
-                        <tr>
-                          {[
-                            'Sales agent',
-                            'Open',
-                            'Due',
-                            'No date',
-                            'Completed',
-                            'Won',
-                          ].map((h) => (
-                            <th key={h} className="p-2 font-medium">
-                              {h}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {!data.team.length && (
-                          <tr>
-                            <td
-                              colSpan={6}
-                              className="text-muted-foreground p-3"
-                            >
-                              {teamUnavailable
-                                ? 'Could not load sales agents. Refresh to retry.'
-                                : 'No sales agents yet. Invite an agent in Manage team.'}
-                            </td>
-                          </tr>
-                        )}
-                        {data.team.map((m) => (
-                          <tr className="border-border border-t" key={m.id}>
-                            <td className="p-2 font-medium">{m.name}</td>
-                            <td className="p-2">{m.open}</td>
-                            <td
-                              className={
-                                'p-2 ' +
-                                (m.due ? 'font-medium text-red-500' : '')
-                              }
-                            >
-                              {m.due}
-                            </td>
-                            <td className="p-2">{m.unscheduled}</td>
-                            <td className="p-2">{m.completed}</td>
-                            <td className="p-2">{m.won}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="text-muted-foreground mt-2 text-xs">
-                    Completed counts follow-ups recorded by each agent. Won
-                    counts deals currently assigned to them.
-                  </p>
-                </div>
-                <div>
-                  <h3 className="mb-2 font-semibold">Recent sales activity</h3>
+                <summary className="cursor-pointer font-semibold">Recent sales activity</summary>
+                <div className="pt-2">
                   {data.activity.length ? (
                     <ul className="max-h-72 overflow-y-auto">
                       {data.activity.map((event) => (
@@ -675,7 +704,6 @@ export function SalesWorkspace({
                     </p>
                   )}
                 </div>
-              </div>
               </details>
             </>
           )}
