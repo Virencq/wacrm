@@ -63,10 +63,12 @@ export type PersonalQueue = {
   & Partial<Record<'new' | 'overdue' | 'quoted' | 'approval', number>>
   & { target?: { daily_followups: number; daily_won_inr: number } | null; won_today_inr?: number };
 
-function CallButton({ id }: { id: string }) {
+function CallPanel({ id, name, phone, close }: { id: string; name: string; phone: string; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [runId, setRunId] = useState<number | null>(null);
   const [status, setStatus] = useState('');
+  const [minimized, setMinimized] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
   useEffect(() => {
     if (runId === null) return;
     let stopped = false;
@@ -83,12 +85,13 @@ function CallButton({ id }: { id: string }) {
         if (result.completed) { setRunId(null); return; }
       } catch { if (!stopped) setStatus('Status unavailable'); }
       if (!stopped && Date.now()-started < 36*60*1000) timer = setTimeout(poll,3000);
-      else if (!stopped) { setStatus('Status tracking expired'); setRunId(null); }
+      else if (!stopped) { setStatus('Status tracking expired. Verify the call on your phone before dialing again.'); setUncertain(true); setRunId(null); }
     }
     void poll();
     return () => { stopped = true; clearTimeout(timer); };
   }, [runId]);
   async function call() {
+    if (busy || runId !== null || uncertain) return;
     setBusy(true);
     try {
       const response = await fetch('/api/sales/softphone', {
@@ -97,14 +100,31 @@ function CallButton({ id }: { id: string }) {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Call unavailable');
+      if (!Number.isSafeInteger(result.runId)) { setUncertain(true); throw new Error('Call reference unavailable. Verify your phone before retrying.'); }
       setRunId(result.runId);
       setStatus('Call requested');
       toast.success('Call requested. Answer your Android Linphone.');
     } catch (error) {
+      setUncertain(true);
       toast.error(error instanceof Error ? error.message : 'Call unavailable');
     } finally { setBusy(false); }
   }
-  return <span className="inline-flex flex-col gap-1"><Button size="sm" variant="outline" disabled={busy || runId !== null} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Call in progress' : 'Call'}</Button>{status && <span role="status" className="text-xs text-muted-foreground">{status}</span>}</span>;
+  return <section aria-label="AgentsOS phone" className="fixed bottom-4 right-4 z-50 w-[calc(100%-2rem)] max-w-sm rounded-xl border bg-popover text-popover-foreground p-4 shadow-xl">
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="font-semibold">AgentsOS Phone</h2>
+      <Button size="sm" variant="ghost" aria-expanded={!minimized} onClick={() => setMinimized(v => !v)}>{minimized ? 'Expand' : 'Minimize'}</Button>
+      <Button size="sm" variant="ghost" disabled={busy || runId !== null} onClick={close}>Close</Button>
+    </div>
+    <p className="mt-2 break-words font-medium">{name}</p>
+    <p className="text-sm tabular-nums">{phone}</p>
+    {status && <p role="status" className="mt-2 text-sm">{status}</p>}
+    {!minimized && <div className="mt-3 space-y-3">
+      <p className="text-xs text-muted-foreground">Current mode: registered SIP phone. Audio and hangup remain on your phone. Browser audio is not available yet.</p>
+      {uncertain && <p role="alert" className="text-sm">Check your phone and call history before closing and retrying. A request may already have been accepted.</p>}
+      <Button className="w-full" disabled={busy || runId !== null || uncertain} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Call in progress' : 'Call via registered phone'}</Button>
+    </div>}
+  </section>;
+
 }
 
 function ChatButton({ id }: { id: string }) {
@@ -203,10 +223,12 @@ export function MyLeads({
   version: number;
   heading?: string;
 }) {
+  const [dialTarget, setDialTarget] = useState<{ id: string; name: string; phone: string } | null>(null);
   const list = data?.queue ?? [];
   const newFilters = (['new', 'overdue', 'quoted', 'approval'] as const).filter(key => typeof data?.[key] === 'number');
   return (
     <div className="w-full space-y-3">
+      {dialTarget && <CallPanel key={dialTarget.id} {...dialTarget} close={() => setDialTarget(null)} />}
       <h2 className="sr-only">{heading}{name ? ' · ' + name : ''}</h2>
       {(error || !data) && <Button variant="outline" size="sm" onClick={refresh} disabled={busy}>Refresh</Button>}
       {error ? (
@@ -384,7 +406,7 @@ export function MyLeads({
                             {time ? 'Record outcome' : 'Schedule follow-up'}
                           </Button>
                           <div className="flex flex-wrap items-center gap-2">
-                            {card.phone && !item.phone_opted_out_at && <CallButton id={item.id} />}
+                            {card.phone && !item.phone_opted_out_at && <Button size="sm" variant="outline" disabled={dialTarget !== null} onClick={() => setDialTarget({ id: item.id, name: item.company || item.contact_name || card.heading, phone: card.phone! })}>Call</Button>}
                             <ChatButton id={item.id} />
                             <Link className="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted" href={'/quotations?deal=' + item.id}>Quotation</Link>
                             <details className="relative">
