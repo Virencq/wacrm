@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { SalesActivity } from './owner-performance';
 import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis } from 'lucide-react';
@@ -65,6 +65,29 @@ export type PersonalQueue = {
 
 function CallButton({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
+  const [runId, setRunId] = useState<number | null>(null);
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (runId === null) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const started = Date.now();
+    async function poll() {
+      try {
+        const res = await fetch('/api/sales/softphone/status?runId=' + runId, {cache:'no-store'});
+        if (!res.ok) throw new Error();
+        const result = await res.json();
+        if (stopped) return;
+        const labels: Record<string,string> = {requested:'Call requested',employee_answered:'Employee answered · customer dialing requested',completed:'Call ended',no_answer:'Employee unanswered',failed:'Call failed',expired:'Call expired'};
+        setStatus(labels[result.status] || 'Call status pending');
+        if (result.completed) { setRunId(null); return; }
+      } catch { if (!stopped) setStatus('Status unavailable'); }
+      if (!stopped && Date.now()-started < 36*60*1000) timer = setTimeout(poll,3000);
+      else if (!stopped) { setStatus('Status tracking expired'); setRunId(null); }
+    }
+    void poll();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [runId]);
   async function call() {
     setBusy(true);
     try {
@@ -74,12 +97,14 @@ function CallButton({ id }: { id: string }) {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Call unavailable');
+      setRunId(result.runId);
+      setStatus('Call requested');
       toast.success('Call requested. Answer your Android Linphone.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Call unavailable');
     } finally { setBusy(false); }
   }
-  return <Button size="sm" variant="outline" disabled={busy} onClick={() => void call()}>{busy ? 'Requesting…' : 'Call'}</Button>;
+  return <span className="inline-flex flex-col gap-1"><Button size="sm" variant="outline" disabled={busy || runId !== null} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Call in progress' : 'Call'}</Button>{status && <span role="status" className="text-xs text-muted-foreground">{status}</span>}</span>;
 }
 
 function ChatButton({ id }: { id: string }) {
