@@ -1,4 +1,11 @@
+import type { CustomerCapture } from '../customers/customer-capture';
+
+export const CONTACT_IMPORT_HEADERS = ['Mobile No','First Name','Last Name','Customer Name','Customer Type','Customer Group','Designation','Email ID','Phone','Address Line 1','Address Line 2','City','State','PIN Code','Country','Territory','GSTIN','Website','Lead Source','Notes'] as const;
+
 export interface ParsedContactRow {
+  customerCapture?: CustomerCapture;
+  leadSource?: string;
+  notes?: string;
   phone: string;
   name?: string;
   email?: string;
@@ -21,22 +28,28 @@ function parseTagCell(value: string | undefined): string[] {
     return true;
   });
 }
-function parseContactRows(matrix: string[][]): ParseContactXlsxResult {
-  const headers = (matrix[0] ?? []).map((h) => h.trim().toLowerCase());
-  const phoneIdx = headers.indexOf('phone');
-  const nameIdx = headers.indexOf('name');
-  const emailIdx = headers.indexOf('email');
-  const companyIdx = headers.indexOf('company');
-  const tagsIdx = headers.indexOf('tags');
-  if (phoneIdx < 0) return { rows: [], hasPhoneColumn: false, hasTagsColumn: tagsIdx >= 0, hasCompanyColumn: companyIdx >= 0 };
-  const rows = matrix.slice(1).filter((row) => row.some((cell) => cell?.trim())).map((values) => ({
-    phone: values[phoneIdx]?.trim() ?? '',
-    name: nameIdx >= 0 ? values[nameIdx]?.trim() || undefined : undefined,
-    email: emailIdx >= 0 ? values[emailIdx]?.trim() || undefined : undefined,
-    company: companyIdx >= 0 ? values[companyIdx]?.trim() || undefined : undefined,
-    tagNames: tagsIdx >= 0 ? parseTagCell(values[tagsIdx]) : [],
-  }));
-  return { rows, hasPhoneColumn: true, hasTagsColumn: tagsIdx >= 0, hasCompanyColumn: companyIdx >= 0 };
+export function parseContactRows(matrix: string[][]): ParseContactXlsxResult {
+  const headers = (matrix[0] ?? []).map(h => h.trim().toLowerCase().replace(/[ _-]+/g, ''));
+  const index = (...names: string[]) => names.map(n => headers.indexOf(n)).find(i => i >= 0) ?? -1;
+  const phoneIdx = index('mobileno','mobile','phone');
+  const companyIdx = index('customername','company');
+  const tagsIdx = index('tags');
+  const flags = { hasPhoneColumn: phoneIdx >= 0, hasTagsColumn: tagsIdx >= 0, hasCompanyColumn: companyIdx >= 0 };
+  if (phoneIdx < 0) return { rows: [], ...flags };
+  const rows = matrix.slice(1).filter(row => row.some(cell => cell?.trim())).map(values => {
+    const get = (...names: string[]) => values[index(...names)]?.trim() || undefined;
+    const first = get('firstname'), last = get('lastname');
+    const name = get('name') || [first,last].filter(Boolean).join(' ') || undefined;
+    const company = get('customername','company'), email = get('emailid','email');
+    const group = (pairs: Record<string,string | undefined>) => Object.fromEntries(Object.entries(pairs).filter((entry): entry is [string,string] => !!entry[1]));
+    const customerCapture = {
+      customer: group({customer_name:company,customer_type:get('customertype'),customer_group:get('customergroup'),territory:get('territory'),gstin:get('gstin'),website:get('website')}),
+      contact: group({full_name:name,first_name:first,last_name:last,designation:get('designation'),email_id:email}),
+      address: group({address_line1:get('addressline1'),address_line2:get('addressline2'),city:get('city'),state:get('state'),pincode:get('pincode'),country:get('country'),gstin:get('gstin'),phone:phoneIdx !== index('phone') ? get('phone') : undefined}),
+    };
+    return {phone:values[phoneIdx]?.trim() ?? '',name,email,company,tagNames:parseTagCell(get('tags')),customerCapture,leadSource:get('leadsource'),notes:get('notes')};
+  });
+  return {rows,...flags};
 }
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
