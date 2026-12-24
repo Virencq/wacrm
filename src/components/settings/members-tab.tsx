@@ -283,6 +283,17 @@ function ConfigurePhone({ accountId, member }: { accountId: string; member: Memb
     } catch { toast.error('Cannot save phone assignment. Check permissions or duplicate endpoint.'); }
     finally { setBusy(false); }
   }
+  async function testRing() {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/sales/softphone/test', {method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:member.user_id})});
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Test ring failed');
+      toast.success('Test ring requested. Ask employee to answer Linphone.');
+    } catch (err) { toast.error(err instanceof Error ? err.message : 'Test ring failed'); }
+    finally { setBusy(false); }
+  }
   return <>
     <Button variant="outline" size="sm" onClick={() => void load()}>Configure phone</Button>
     <Dialog open={open} onOpenChange={v => { if (!busy) setOpen(v); }}>
@@ -292,8 +303,8 @@ function ConfigurePhone({ accountId, member }: { accountId: string; member: Memb
         <label className="grid gap-2 text-sm">SIP endpoint username
           <Input value={endpoint} maxLength={128} disabled={busy || !loaded} onChange={e => setEndpoint(e.target.value)} />
         </label>
-        <p className="text-xs text-muted-foreground">Leave blank to remove assignment. Android call bridging and test ring are not yet enabled.</p>
-        <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
+        <p className="text-xs text-muted-foreground">Leave blank to remove assignment. Test Ring uses the saved SIP assignment.</p>
+        <DialogFooter><Button variant="outline" disabled={busy || !loaded} onClick={() => void testRing()}>Test Ring</Button><Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
           <Button disabled={busy || !loaded} onClick={() => void save()}>Save</Button></DialogFooter>
       </DialogContent>
     </Dialog>
