@@ -8,10 +8,7 @@ import {
   isUniqueViolation,
   normalizeKey,
 } from '@/lib/contacts/dedupe';
-import {
-  type ParsedContactRow,
-} from '@/lib/contacts/parse-contact-csv';
-import { parseContactXlsx } from '@/lib/contacts/parse-contact-xlsx';
+import { parseContactXlsx, type ParsedContactRow } from '@/lib/contacts/parse-contact-xlsx';
 import {
   assignImportedContactTags,
   resolveImportTagIds,
@@ -259,11 +256,12 @@ export function ImportModal({
 
       // 2) Skip numbers already in this account. One read of the
       //    generated `phone_normalized` column (migration 022) → Set.
-      const { data: existingRows, error: existingLookupError } = await supabase
-        .from('contacts')
-        .select('id, phone_normalized, name, email, company')
-        .eq('account_id', accountId);
-      if (existingLookupError) throw new Error(`Could not check existing contacts before import: ${existingLookupError.message}`);
+      const existingRows: {id:string;phone_normalized:string;name:string|null;email:string|null;company:string|null}[] = [];
+      for(let i=0;i<unique.length;i+=100) {
+        const {data,error}=await supabase.from('contacts').select('id, phone_normalized, name, email, company').eq('account_id',accountId).in('phone_normalized',unique.slice(i,i+100).map(row=>normalizeKey(row.phone)));
+        if(error) throw Error('Could not check existing contacts: '+error.message);
+        existingRows.push(...(data??[]));
+      }
       const existingByPhone = new Map(
         (existingRows ?? [])
           .filter((r) => !!r.phone_normalized)
@@ -273,6 +271,7 @@ export function ImportModal({
       // Existing phone matches are merged, never inserted again. Only
       // blank database fields are filled; populated values are preserved.
       const toInsert: typeof unique = [];
+      const captured: {contactId:string; source:ParsedContactRow}[] = [];
       const tagAssignments: ContactTagAssignment[] = [];
 
       for (const source of unique) {
@@ -282,6 +281,9 @@ export function ImportModal({
           continue;
         }
 
+        if (existing.company?.trim() && source.company?.trim() && existing.company.trim().toLowerCase() !== source.company.trim().toLowerCase()) {
+          failed++; failedDetails.push({phone:source.phone,name:source.name,reason:'Conflicting company on existing mobile; review manually.'}); continue;
+        }
         const patch: { name?: string; email?: string; company?: string } = {};
         if (!existing.name?.trim() && source.name?.trim()) patch.name = source.name.trim();
         if (!existing.email?.trim() && source.email?.trim()) patch.email = source.email.trim();
@@ -308,6 +310,7 @@ export function ImportModal({
           skipped++;
         }
 
+        captured.push({contactId:existing.id,source});
         if (source.tagNames.length > 0) {
           tagAssignments.push({ contactId: existing.id, tagNames: source.tagNames });
         }
@@ -346,7 +349,7 @@ export function ImportModal({
         const { data, error } = await supabase
           .from('contacts')
           .insert(rows)
-          .select('id');
+          .select('id, phone');
 
         if (error) {
           // Retry individually so one bad/duplicate row doesn't sink
@@ -362,6 +365,7 @@ export function ImportModal({
 
             if (!singleErr && singleData) {
               imported++;
+              captured.push({contactId:singleData.id,source});
               if (source.tagNames.length > 0) {
                 tagAssignments.push({
                   contactId: singleData.id,
@@ -379,6 +383,8 @@ export function ImportModal({
                 .maybeSingle();
 
               if (raced) {
+                if (raced.company?.trim() && source.company?.trim() && raced.company.trim().toLowerCase() !== source.company.trim().toLowerCase()) { failed++; failedDetails.push({phone:source.phone,name:source.name,reason:'Conflicting company; review manually.'}); continue; }
+                captured.push({contactId:raced.id,source});
                 const racePatch: { name?: string; email?: string; company?: string } = {};
                 if (!raced.name?.trim() && source.name?.trim()) racePatch.name = source.name.trim();
                 if (!raced.email?.trim() && source.email?.trim()) racePatch.email = source.email.trim();
@@ -433,13 +439,32 @@ export function ImportModal({
           // preserves RETURNING order. If this path is ever split into
           // parallel inserts, zip by phone or returned id instead.
           for (let j = 0; j < inserted.length; j++) {
-            const source = chunk[j];
-            if (!source || source.tagNames.length === 0) continue;
+            const source = chunk.find(row => normalizeKey(row.phone) === normalizeKey(inserted[j].phone));
+            if (!source) continue;
+            captured.push({contactId:inserted[j].id,source});
+            if (source.tagNames.length === 0) continue;
             tagAssignments.push({
               contactId: inserted[j].id,
               tagNames: source.tagNames,
             });
           }
+        }
+      }
+
+      // Save unverified customer details through an owner-scoped server route.
+      for (let i=0; i<captured.length; i+=50) {
+        const batch=captured.slice(i,i+50).filter(({source}) => source.customerCapture && (Object.values(source.customerCapture).some(group=>Object.keys(group).length) || source.notes || source.leadSource));
+        if (!batch.length) continue;
+        try {
+          const response=await fetch('/api/contacts/import-capture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rows:batch.map(({contactId,source})=>({contactId,capture:source.customerCapture,notes:source.notes,leadSource:source.leadSource}))})});
+          if (!response.ok) throw Error('Customer details not saved; retry as owner.');
+          const data=await response.json() as {failed:{contactId:string;reason:string}[]};
+          for(const issue of data.failed) {
+            const source=batch.find(row=>row.contactId===issue.contactId)?.source;
+            failed++; failedDetails.push({phone:source?.phone??'',name:source?.name,reason:issue.reason});
+          }
+        } catch {
+          for(const {source} of batch) { failed++; failedDetails.push({phone:source.phone,name:source.name,reason:'Contact saved; customer details not saved. Retry as owner.'}); }
         }
       }
 
@@ -527,17 +552,8 @@ export function ImportModal({
             <DialogTitle className="text-lg text-popover-foreground">
               {t('title')}
             </DialogTitle>
-            <DialogDescription className="leading-relaxed text-muted-foreground"
-              dangerouslySetInnerHTML={{
-                __html: t.markup('desc', {
-                  phoneCode: (chunks) => `<code class="rounded bg-muted px-1 py-0.5 text-[11px] text-muted-foreground">${chunks}</code>`,
-                  nameCode: (chunks) => `<code class="rounded bg-muted px-1 py-0.5 text-[11px] text-muted-foreground">${chunks}</code>`,
-                  emailCode: (chunks) => `<code class="rounded bg-muted px-1 py-0.5 text-[11px] text-muted-foreground">${chunks}</code>`,
-                  companyCode: (chunks) => `<code class="rounded bg-muted px-1 py-0.5 text-[11px] text-muted-foreground">${chunks}</code>`,
-                  tagsCode: (chunks) => `<code class="rounded bg-muted px-1 py-0.5 text-[11px] text-muted-foreground">${chunks}</code>`,
-                })
-              }}
-            />
+            <DialogDescription>Use the ERPNext-compatible Excel template. Mobile No is required (include +country code). Legacy phone/name/email/company/tags sheets remain supported. Import customer details as owner; existing values are preserved.</DialogDescription>
+            <a className="text-sm underline" href="/api/contacts/import-template">Download Excel template (.xlsx)</a>
           </DialogHeader>
 
           <div
