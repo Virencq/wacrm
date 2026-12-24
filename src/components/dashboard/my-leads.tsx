@@ -8,7 +8,6 @@ import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { signedInRunLink } from '@/lib/sales/run-link';
-import { buildAndroidDialIntent, isAndroidPhone } from '@/lib/sales/android-dialer';
 import { createClient } from '@/lib/supabase/client';
 import { rupees } from '@/lib/quotations/pricing';
 import { leadCard, type LeadCustomerContext, type QuotationState, type LastIssuedQuote, type LatestCall } from '@/lib/sales/lead-card';
@@ -64,24 +63,23 @@ export type PersonalQueue = {
   & Partial<Record<'new' | 'overdue' | 'quoted' | 'approval', number>>
   & { target?: { daily_followups: number; daily_won_inr: number } | null; won_today_inr?: number };
 
-function CallButton({ phone }: { phone: string }) {
-  function call() {
-    if (isAndroidPhone(navigator.userAgent)) {
-      const intent = buildAndroidDialIntent(phone);
-      if (!intent) {
-        toast.error('An Indian number with country code +91 is required for the Android dialer.');
-        return;
-      }
-      toast.info('Opening WACRM dialer. Install or update the APK if it does not open.');
-      // Keep this synchronous in the original click gesture; Chrome blocks
-      // delayed external-app launches. No fallback to the SIM dialer on Android.
-      window.location.href = intent;
-      return;
-    }
-    // Preserve the existing desktop/iOS behavior.
-    window.location.href = 'tel:' + phone.replace(/[^+0-9]/g, '');
+function CallButton({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false);
+  async function call() {
+    setBusy(true);
+    try {
+      const response = await fetch('/api/sales/softphone', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({dealId:id}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Call unavailable');
+      toast.success('Call requested. Answer your Android Linphone.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Call unavailable');
+    } finally { setBusy(false); }
   }
-  return <Button size="sm" variant="outline" onClick={call}>Call</Button>;
+  return <Button size="sm" variant="outline" disabled={busy} onClick={() => void call()}>{busy ? 'Requesting…' : 'Call'}</Button>;
 }
 
 function ChatButton({ id }: { id: string }) {
@@ -361,7 +359,7 @@ export function MyLeads({
                             {time ? 'Record outcome' : 'Schedule follow-up'}
                           </Button>
                           <div className="flex flex-wrap items-center gap-2">
-                            {card.phone && <CallButton phone={card.phone} />}
+                            {card.phone && !item.phone_opted_out_at && <CallButton id={item.id} />}
                             <ChatButton id={item.id} />
                             <Link className="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted" href={'/quotations?deal=' + item.id}>Quotation</Link>
                             <details className="relative">
