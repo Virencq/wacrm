@@ -1,10 +1,10 @@
 begin;
 -- Management report. All account and role checks use the caller's JWT.
-alter table public.deals add column loss_reason text
+alter table public.deals add column if not exists loss_reason text
   check(loss_reason in ('Price','Delivery','Specification','Competitor','Budget','No response','Other')),
-  add column competitor text check(char_length(competitor)<=100);
+  add column if not exists competitor text check(char_length(competitor)<=100);
 
-create table public.sales_targets (
+create table if not exists public.sales_targets (
  account_id uuid not null references public.accounts(id) on delete cascade,
  profile_id uuid not null references public.profiles(id) on delete cascade,
  daily_followups integer not null check(daily_followups between 0 and 10000),
@@ -14,8 +14,10 @@ create table public.sales_targets (
 alter table public.sales_targets enable row level security;
 revoke all on public.sales_targets from public,anon,authenticated;
 grant select,insert,update on public.sales_targets to authenticated;
+drop policy if exists target_read on public.sales_targets;
 create policy target_read on public.sales_targets for select to authenticated
  using(public.is_account_member(account_id,'admin'));
+drop policy if exists target_owner on public.sales_targets;
 create policy target_owner on public.sales_targets for all to authenticated
  using(public.is_account_member(account_id,'owner'))
  with check(public.is_account_member(account_id,'owner') and exists(

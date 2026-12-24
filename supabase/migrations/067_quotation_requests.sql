@@ -1,6 +1,6 @@
 begin;
 -- Financial snapshots belong to the workspace. Keep history if a deal is removed.
-create table public.quotation_requests(
+create table if not exists public.quotation_requests(
  id uuid primary key,
  account_id uuid not null references public.accounts(id) on delete cascade,
  deal_id uuid not null,
@@ -21,13 +21,14 @@ create table public.quotation_requests(
  unique(account_id,deal_id,revision),
  unique(account_id,erp_name)
 );
-create unique index one_pending_quote on public.quotation_requests(account_id,deal_id)
+create unique index if not exists one_pending_quote on public.quotation_requests(account_id,deal_id)
  where state in ('pending','issuing','review');
-create index quote_status_idx on public.quotation_requests(account_id,state,created_at desc);
+create index if not exists quote_status_idx on public.quotation_requests(account_id,state,created_at desc);
 alter table public.quotation_requests enable row level security;
 revoke all on public.quotation_requests from public,anon,authenticated;
 grant select on public.quotation_requests to authenticated;
 grant select,insert,update on public.quotation_requests to service_role;
+drop policy if exists quote_read on public.quotation_requests;
 create policy quote_read on public.quotation_requests for select to authenticated using(
  public.is_account_member(account_id,'owner') or
  (exists(select 1 from public.deals d join public.profiles p on p.id=d.assigned_to
@@ -36,7 +37,7 @@ create policy quote_read on public.quotation_requests for select to authenticate
 );
 
 -- Only the trusted ERP adapter can finalize a submitted quotation. Preserve earlier reminders.
-create function public.finish_quotation(p_account uuid,p_id uuid,p_name text,p_valid date)
+create or replace function public.finish_quotation(p_account uuid,p_id uuid,p_name text,p_valid date)
 returns void language plpgsql security invoker set search_path=public,pg_temp as $$
 declare q public.quotation_requests%rowtype;
 begin
@@ -52,7 +53,7 @@ end $$;
 revoke all on function public.finish_quotation(uuid,uuid,text,date) from public,anon,authenticated;
 grant execute on function public.finish_quotation(uuid,uuid,text,date) to service_role;
 -- Count one current issued revision per deal, crediting the originating user.
-create function public.quotation_summary(p_days integer)
+create or replace function public.quotation_summary(p_days integer)
 returns jsonb language plpgsql stable security invoker set search_path=public,pg_temp as $$
 declare a uuid; summary jsonb;
 begin

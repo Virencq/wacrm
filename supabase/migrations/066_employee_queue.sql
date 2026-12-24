@@ -1,6 +1,6 @@
 begin;
 -- Temperature describes buying intent. A missing assessment is not a cold lead.
-alter table public.deals add column lead_temperature text
+alter table public.deals add column if not exists lead_temperature text
   check(lead_temperature in ('hot','warm','cold'));
 
 create or replace function public.my_sales_queue(p_filter text default 'all',p_offset integer default 0)

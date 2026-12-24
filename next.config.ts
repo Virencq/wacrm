@@ -1,4 +1,4 @@
-import type { NextConfig } from "next";
+﻿import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
@@ -7,7 +7,7 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
  * Baseline security headers applied to every response.
  *
  * The full resource policy ships as `Content-Security-Policy-Report-Only` so the browser
- * surfaces violations in the console without blocking anything — once
+ * surfaces violations in the console without blocking anything â€” once
  * we have confidence nothing legit trips it (two deploys, a pass on
  * every route), flip the key to `Content-Security-Policy` to enforce.
  *
@@ -27,7 +27,7 @@ const SECURITY_HEADERS = [
   {
     // Microphone is allowed for same-origin (`self`) so the inbox
     // composer can record voice notes via MediaRecorder. Everything
-    // else stays denied — a compromised dependency can't silently grab
+    // else stays denied â€” a compromised dependency can't silently grab
     // the camera / geolocation / etc.
     key: "Permissions-Policy",
     value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
@@ -75,7 +75,7 @@ const nextConfig: NextConfig = {
     },
   },
   experimental: {
-    turbopackPluginRuntimeStrategy: "workerThreads",
+    turbopackPluginRuntimeStrategy: "childProcesses",
     cpus: 4,
   },
   // Stop `next dev` from overwriting the repo's hand-written AGENTS.md.
@@ -86,7 +86,7 @@ const nextConfig: NextConfig = {
    *
    * Next 16 blocks requests to dev-only resources (`/_next/*` internals,
    * the HMR websocket, the dev overlay) unless the browser's Origin is
-   * the host the dev server booted on — `localhost` by default. Tunnels
+   * the host the dev server booted on â€” `localhost` by default. Tunnels
    * like ngrok serve the app from a public HTTPS host, so without
    * allow-listing that host those dev requests come back 403: HMR stops
    * working and the dev session degrades over the tunnel.
@@ -144,3 +144,4 @@ const nextConfig: NextConfig = {
 };
 
 export default withNextIntl(nextConfig);
+
