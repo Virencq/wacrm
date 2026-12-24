@@ -21,6 +21,8 @@ export async function POST(request: Request) {
       return NextResponse.json({error:'Invalid calling server'}, {status:503});
     const result = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+secret},body:JSON.stringify(data),redirect:'error',signal:AbortSignal.timeout(15000),cache:'no-store'});
     if (!result.ok) return NextResponse.json({error:'Calling server rejected request'}, {status:result.status === 409 ? 409 : 502});
-    return NextResponse.json({status:'requested'});
+    const payload = await result.json();
+    if (!Number.isSafeInteger(payload.run_id)) return NextResponse.json({error:'Invalid call reference'}, {status:502});
+    return NextResponse.json({status:'requested',runId:payload.run_id});
   } catch (err) { return toErrorResponse(err); }
 }
