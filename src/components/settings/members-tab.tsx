@@ -251,6 +251,55 @@ function CompanyName({ name }: { name: string }) {
   );
 }
 
+function ConfigurePhone({ accountId, member }: { accountId: string; member: Member }) {
+  const [open, setOpen] = useState(false);
+  const [endpoint, setEndpoint] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  async function load() {
+    setOpen(true); setBusy(true); setLoaded(false);
+    try {
+      const { data, error } = await createClient().from('member_softphones')
+        .select('endpoint').eq('account_id', accountId).eq('user_id', member.user_id).maybeSingle();
+      if (error) throw error;
+      setEndpoint(data?.endpoint ?? ''); setLoaded(true);
+    } catch { toast.error('Cannot load phone configuration. Check database migration.'); }
+    finally { setBusy(false); }
+  }
+  async function save() {
+    if (!loaded || busy) return;
+    const value = endpoint.trim();
+    if (value && !/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
+      toast.error('Enter the SIP username only.'); return;
+    }
+    setBusy(true);
+    try {
+      const table = createClient().from('member_softphones');
+      const result = value
+        ? await table.upsert({ account_id: accountId, user_id: member.user_id, endpoint: value }, { onConflict: 'account_id,user_id' })
+        : await table.delete().eq('account_id', accountId).eq('user_id', member.user_id);
+      if (result.error) throw result.error;
+      toast.success('Phone assignment saved'); setOpen(false);
+    } catch { toast.error('Cannot save phone assignment. Check permissions or duplicate endpoint.'); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <Button variant="outline" size="sm" onClick={() => void load()}>Configure phone</Button>
+    <Dialog open={open} onOpenChange={v => { if (!busy) setOpen(v); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader><DialogTitle>Configure phone</DialogTitle>
+          <DialogDescription>{member.full_name || member.email}</DialogDescription></DialogHeader>
+        <label className="grid gap-2 text-sm">SIP endpoint username
+          <Input value={endpoint} maxLength={128} disabled={busy || !loaded} onChange={e => setEndpoint(e.target.value)} />
+        </label>
+        <p className="text-xs text-muted-foreground">Leave blank to remove assignment. Android call bridging and test ring are not yet enabled.</p>
+        <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
+          <Button disabled={busy || !loaded} onClick={() => void save()}>Save</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>;
+}
+
 export function MembersTab() {
   const t = useTranslations('Settings.members');
   const tRoles = useTranslations('Settings.roles');
@@ -494,6 +543,7 @@ export function MembersTab() {
                       inline. Items align to the start on mobile so the
                       role dropdown lines up under the avatar. */}
                   <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                    {accountId && members.some(m => m.user_id === user?.id && m.role === 'owner') && (member.role === 'owner' || member.role === 'agent') && <ConfigurePhone key={accountId + member.user_id} accountId={accountId} member={member} />}
                     {canManageMembers && !isOwnerRow && !isSelf && member.role !== 'viewer' && (
                       <Button variant="outline" size="sm" disabled={isBusy} onClick={() => setHandoff(member)}>
                         {t('handoff')}
