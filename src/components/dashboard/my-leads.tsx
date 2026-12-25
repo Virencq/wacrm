@@ -69,6 +69,15 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
   const [status, setStatus] = useState('');
   const [minimized, setMinimized] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [phoneMode, setPhoneMode] = useState<'checking' | 'sip' | 'unavailable' | 'unknown'>('checking');
+  useEffect(() => {
+    let active = true;
+    fetch('/api/sales/softphone/capabilities', {cache:'no-store'})
+      .then(async res => { if (!res.ok) throw new Error(); return res.json(); })
+      .then(data => { if (active) setPhoneMode(data.registeredPhone === true ? 'sip' : 'unavailable'); })
+      .catch(() => { if (active) setPhoneMode('unknown'); });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     if (runId === null) return;
     let stopped = false;
@@ -91,7 +100,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
     return () => { stopped = true; clearTimeout(timer); };
   }, [runId]);
   async function call() {
-    if (busy || runId !== null || uncertain) return;
+    if (busy || runId !== null || uncertain || phoneMode === 'checking' || phoneMode === 'unavailable') return;
     setBusy(true);
     try {
       const response = await fetch('/api/sales/softphone', {
@@ -103,7 +112,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
       if (!Number.isSafeInteger(result.runId)) { setUncertain(true); throw new Error('Call reference unavailable. Verify your phone before retrying.'); }
       setRunId(result.runId);
       setStatus('Call requested');
-      toast.success('Call requested. Answer your Android Linphone.');
+      toast.success('Call requested. Answer your registered phone.');
     } catch (error) {
       setUncertain(true);
       toast.error(error instanceof Error ? error.message : 'Call unavailable');
@@ -120,8 +129,11 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
     {status && <p role="status" className="mt-2 text-sm">{status}</p>}
     {!minimized && <div className="mt-3 space-y-3">
       <p className="text-xs text-muted-foreground">Current mode: registered SIP phone. Audio and hangup remain on your phone. Browser audio is not available yet.</p>
+      {phoneMode === 'checking' && <p role="status" className="text-xs">Checking calling service…</p>}
+      {phoneMode === 'unavailable' && <p role="alert" className="text-sm">Registered phone mode is unavailable.</p>}
+      {phoneMode === 'unknown' && <p className="text-xs">Capability discovery unavailable. Existing registered-phone calling remains available to try.</p>}
       {uncertain && <p role="alert" className="text-sm">Check your phone and call history before closing and retrying. A request may already have been accepted.</p>}
-      <Button className="w-full" disabled={busy || runId !== null || uncertain} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Call in progress' : 'Call via registered phone'}</Button>
+      <Button className="w-full" disabled={busy || runId !== null || uncertain || phoneMode === 'checking' || phoneMode === 'unavailable'} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Call in progress' : 'Call via registered phone'}</Button>
     </div>}
   </section>;
 
