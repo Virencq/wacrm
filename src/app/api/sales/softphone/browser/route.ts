@@ -81,6 +81,17 @@ export async function POST(request: Request) {
     )
       return NextResponse.json({ error: 'Invalid call session' }, { status: 502 });
 
+    let wsParsed: URL;
+    try {
+      wsParsed = new URL(payload.ws_url);
+    } catch {
+      return NextResponse.json({ error: 'Invalid call session' }, { status: 502 });
+    }
+    const localWs =
+      wsParsed.protocol === 'ws:' && ['localhost', '127.0.0.1'].includes(wsParsed.hostname);
+    if (wsParsed.hostname !== url.hostname || (wsParsed.protocol !== 'wss:' && !localWs))
+      return NextResponse.json({ error: 'Invalid calling gateway' }, { status: 502 });
+
     return NextResponse.json(
       {
         runId: payload.run_id,
