@@ -73,9 +73,9 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
   useEffect(() => {
     let active = true;
     fetch('/api/sales/softphone/capabilities', {cache:'no-store'})
-      .then(async res => { if (!res.ok) throw new Error(); return res.json(); })
+      .then(async res => { const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Calling service unavailable'); return data; })
       .then(data => { if (active) setPhoneMode(data.registeredPhone === true ? 'sip' : 'unavailable'); })
-      .catch(() => { if (active) setPhoneMode('unknown'); });
+      .catch(error => { if (active) { setPhoneMode('unknown'); setStatus(error instanceof Error ? error.message : 'Calling service unavailable'); } });
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -100,7 +100,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
     return () => { stopped = true; clearTimeout(timer); };
   }, [runId]);
   async function call() {
-    if (busy || runId !== null || uncertain || phoneMode === 'checking' || phoneMode === 'unavailable') return;
+    if (busy || runId !== null || uncertain || phoneMode !== 'sip') return;
     setBusy(true);
     try {
       const response = await fetch('/api/sales/softphone', {
@@ -131,9 +131,9 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
       <p className="text-xs text-muted-foreground">Current mode: registered SIP phone. Audio and hangup remain on your phone. Browser audio is not available yet.</p>
       {phoneMode === 'checking' && <p role="status" className="text-xs">Checking calling service…</p>}
       {phoneMode === 'unavailable' && <p role="alert" className="text-sm">Registered phone mode is unavailable.</p>}
-      {phoneMode === 'unknown' && <p className="text-xs">Capability discovery unavailable. Existing registered-phone calling remains available to try.</p>}
+      {phoneMode === 'unknown' && <p className="text-xs">Calling service configuration could not be verified. Contact your administrator before placing a call.</p>}
       {uncertain && <p role="alert" className="text-sm">Check your phone and call history before closing and retrying. A request may already have been accepted.</p>}
-      <Button className="w-full" disabled={busy || runId !== null || uncertain || phoneMode === 'checking' || phoneMode === 'unavailable'} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Call in progress' : 'Call via registered phone'}</Button>
+      <Button className="w-full" disabled={busy || runId !== null || uncertain || phoneMode !== 'sip'} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Call in progress' : 'Call via registered phone'}</Button>
     </div>}
   </section>;
 
