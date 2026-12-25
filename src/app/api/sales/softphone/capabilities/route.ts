@@ -14,6 +14,16 @@ export async function GET() {
     const res = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({account_id:ctx.accountId}),redirect:'error',signal:AbortSignal.timeout(10000),cache:'no-store'});
     if (!res.ok) return NextResponse.json({error:'Phone capabilities unavailable'},{status:502});
     const data = await res.json();
-    return NextResponse.json({registeredPhone:Array.isArray(data.modes) && data.modes.includes('registered_sip_phone'),browserAudio:data.browser_audio === true},{headers:{'Cache-Control':'no-store'}});
+    const modes = Array.isArray(data.modes) ? data.modes : [];
+    return NextResponse.json(
+      {
+        registeredPhone: modes.includes('registered_sip_phone'),
+        browserAudio: data.browser_audio === true && modes.includes('browser_webrtc'),
+        browserHangup: data.browser_hangup === true,
+        singleLegBrowser: data.single_pstn_leg_browser_call === true,
+        modes,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch(err) { return toErrorResponse(err); }
 }

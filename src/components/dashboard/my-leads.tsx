@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { SalesActivity } from './owner-performance';
-import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis } from 'lucide-react';
+import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis, Mic, MicOff, Phone } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { signedInRunLink } from '@/lib/sales/run-link';
@@ -63,96 +63,486 @@ export type PersonalQueue = {
   & Partial<Record<'new' | 'overdue' | 'quoted' | 'approval', number>>
   & { target?: { daily_followups: number; daily_won_inr: number } | null; won_today_inr?: number };
 
+type PhoneCapabilities = {
+  browserAudio: boolean;
+  browserHangup: boolean;
+  singleLegBrowser: boolean;
+  registeredPhone: boolean;
+};
+
+function formatTimer(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 function CallPanel({ id, name, phone, close }: { id: string; name: string; phone: string; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [runId, setRunId] = useState<number | null>(null);
+  const [activeMode, setActiveMode] = useState<'browser' | 'sip' | null>(null);
   const [status, setStatus] = useState('');
   const [minimized, setMinimized] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const [phoneMode, setPhoneMode] = useState<'checking' | 'sip' | 'unavailable' | 'unknown'>('checking');
+  const [muted, setMuted] = useState(false);
+  const [showKeypad, setShowKeypad] = useState(false);
+  const [connectedAt, setConnectedAt] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [caps, setCaps] = useState<PhoneCapabilities | null>(null);
+  const [phoneMode, setPhoneMode] = useState<'checking' | 'browser' | 'sip' | 'unavailable' | 'unknown'>('checking');
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  function cleanupBrowserMedia() {
+    if (wsRef.current) {
+      try { wsRef.current.close(); } catch { /* ignore */ }
+      wsRef.current = null;
+    }
+    if (pcRef.current) {
+      try { pcRef.current.close(); } catch { /* ignore */ }
+      pcRef.current = null;
+    }
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) {
+        try { track.stop(); } catch { /* ignore */ }
+      }
+      streamRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.srcObject = null;
+    }
+    setConnectedAt(null);
+    setElapsed(0);
+    setMuted(false);
+    setShowKeypad(false);
+  }
+
+  useEffect(() => {
+    return () => {
+      cleanupBrowserMedia();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (connectedAt === null) return;
+    const tick = () => setElapsed(Math.max(0, Math.floor((Date.now() - connectedAt) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [connectedAt]);
+
   useEffect(() => {
     let active = true;
-    fetch('/api/sales/softphone/capabilities', {cache:'no-store'})
-      .then(async res => { const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Calling service unavailable'); return data; })
-      .then(data => { if (active) setPhoneMode(data.registeredPhone === true ? 'sip' : 'unavailable'); })
-      .catch(error => { if (active) { setPhoneMode('unknown'); setStatus(error instanceof Error ? error.message : 'Calling service unavailable'); } });
+    fetch('/api/sales/softphone/capabilities', { cache: 'no-store' })
+      .then(async res => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Calling service unavailable');
+        return data;
+      })
+      .then(data => {
+        if (!active) return;
+        const nextCaps: PhoneCapabilities = {
+          browserAudio: data.browserAudio === true,
+          browserHangup: data.browserHangup === true,
+          singleLegBrowser: data.singleLegBrowser === true,
+          registeredPhone: data.registeredPhone === true,
+        };
+        setCaps(nextCaps);
+        if (nextCaps.browserAudio) setPhoneMode('browser');
+        else if (nextCaps.registeredPhone) setPhoneMode('sip');
+        else setPhoneMode('unavailable');
+      })
+      .catch(error => {
+        if (active) {
+          setPhoneMode('unknown');
+          setStatus(error instanceof Error ? error.message : 'Calling service unavailable');
+        }
+      });
     return () => { active = false; };
   }, []);
+
   useEffect(() => {
-    if (runId === null) return;
+    if (runId === null || activeMode !== 'sip') return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const started = Date.now();
     async function poll() {
       try {
-        const res = await fetch('/api/sales/softphone/status?runId=' + runId, {cache:'no-store'});
+        const res = await fetch('/api/sales/softphone/status?runId=' + runId, { cache: 'no-store' });
         if (!res.ok) throw new Error();
         const result = await res.json();
         if (stopped) return;
-        const labels: Record<string,string> = {requested:'Request accepted · waiting for phone to ring',employee_ringing:'Employee phone ringing',employee_answered:'Employee answered · customer dialing requested',completed:'Call ended',no_answer:'Employee unanswered',failed:'Call failed',expired:'Call expired'};
-        setStatus((labels[result.status] || 'Call status pending') + (result.completed && result.hangup_cause ? ' · ' + String(result.hangup_cause) : '') + (!result.completed && result.status === 'requested' && Date.now()-started > 45000 ? ' · No ringing confirmation. Check Plivo call logs and SIP registration.' : ''));
-        if (result.completed) { setRunId(null); return; }
-      } catch { if (!stopped) setStatus('Status unavailable'); }
-      if (!stopped && Date.now()-started < 36*60*1000) timer = setTimeout(poll,3000);
-      else if (!stopped) { setStatus('Status tracking expired. Verify the call on your phone before dialing again.'); setUncertain(true); setRunId(null); }
+        const labels: Record<string, string> = {
+          requested: 'Request accepted · waiting for phone to ring',
+          employee_ringing: 'Employee phone ringing',
+          employee_answered: 'Employee answered · customer dialing requested',
+          completed: 'Call ended',
+          no_answer: 'Employee unanswered',
+          failed: 'Call failed',
+          expired: 'Call expired',
+        };
+        setStatus(
+          (labels[result.status] || 'Call status pending') +
+            (result.completed && result.hangup_cause ? ' · ' + String(result.hangup_cause) : '') +
+            (!result.completed && result.status === 'requested' && Date.now() - started > 45000
+              ? ' · No ringing confirmation. Check Plivo call logs and SIP registration.'
+              : '')
+        );
+        if (result.completed) {
+          setRunId(null);
+          setActiveMode(null);
+          return;
+        }
+      } catch {
+        if (!stopped) setStatus('Status unavailable');
+      }
+      if (!stopped && Date.now() - started < 36 * 60 * 1000) timer = setTimeout(poll, 3000);
+      else if (!stopped) {
+        setStatus('Status tracking expired. Verify the call on your phone before dialing again.');
+        setUncertain(true);
+        setRunId(null);
+        setActiveMode(null);
+      }
     }
     void poll();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [runId]);
+  }, [runId, activeMode]);
+
+  function toggleMute() {
+    const next = !muted;
+    setMuted(next);
+    if (streamRef.current) {
+      for (const track of streamRef.current.getAudioTracks()) {
+        track.enabled = !next;
+      }
+    }
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'mute', muted: next }));
+    }
+  }
+
+  function sendDtmf(digit: string) {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'dtmf', digit }));
+    }
+  }
+
   async function hangup() {
     if (busy || runId === null) return;
     setBusy(true);
     try {
+      if (activeMode === 'browser' && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'hangup' }));
+      }
       const response = await fetch('/api/sales/softphone/hangup', {
-        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({runId}),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Hangup not confirmed');
-      if (result.completed) { setRunId(null); setStatus('Call ended'); }
-      else toast.success('Hangup requested. Waiting for provider confirmation.');
-    } catch(error) {
+      if (result.completed || activeMode === 'browser') {
+        cleanupBrowserMedia();
+        setRunId(null);
+        setActiveMode(null);
+        setStatus('Call ended');
+      } else {
+        toast.success('Hangup requested. Waiting for provider confirmation.');
+      }
+    } catch (error) {
+      if (activeMode === 'browser') {
+        cleanupBrowserMedia();
+        setRunId(null);
+        setActiveMode(null);
+      }
       toast.error(error instanceof Error ? error.message : 'Hangup not confirmed');
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   }
-  async function call() {
-    if (busy || runId !== null || uncertain || phoneMode !== 'sip') return;
+
+  async function callBrowser() {
+    if (busy || runId !== null || uncertain || !caps?.browserAudio) return;
+    setBusy(true);
+    setStatus('Requesting microphone…');
+    let createdRunId: number | null = null;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
+        throw new Error('This browser does not support WebRTC calling.');
+      }
+      const localStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      streamRef.current = localStream;
+
+      setStatus('Authorizing call…');
+      const response = await fetch('/api/sales/softphone/browser', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dealId: id }),
+      });
+      const session = await response.json();
+      if (!response.ok) throw new Error(session.error || 'Browser calling unavailable');
+      if (!Number.isSafeInteger(session.runId) || typeof session.sessionToken !== 'string' || typeof session.wsUrl !== 'string') {
+        throw new Error('Invalid browser call session');
+      }
+      createdRunId = session.runId;
+      setRunId(session.runId);
+      setActiveMode('browser');
+      setStatus('Connecting audio…');
+
+      const pc = new RTCPeerConnection({
+        iceServers: Array.isArray(session.iceServers) ? session.iceServers : [],
+        iceTransportPolicy: session.iceTransportPolicy === 'relay' ? 'relay' : 'all',
+      });
+      pcRef.current = pc;
+
+      for (const track of localStream.getAudioTracks()) {
+        pc.addTrack(track, localStream);
+      }
+      pc.ontrack = (event) => {
+        if (audioRef.current && event.streams[0]) {
+          audioRef.current.srcObject = event.streams[0];
+          void audioRef.current.play().catch(() => {});
+        }
+      };
+
+      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
+      await pc.setLocalDescription(offer);
+
+      await new Promise<void>((resolve) => {
+        if (pc.iceGatheringState === 'complete') { resolve(); return; }
+        const timeout = setTimeout(resolve, 4000);
+        pc.onicegatheringstatechange = () => {
+          if (pc.iceGatheringState === 'complete') {
+            clearTimeout(timeout);
+            resolve();
+          }
+        };
+      });
+
+      const ws = new WebSocket(session.wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          type: 'offer',
+          sdp: pc.localDescription?.sdp || offer.sdp,
+          token: session.sessionToken,
+        }));
+      };
+
+      ws.onmessage = async (event) => {
+        try {
+          const msg = JSON.parse(String(event.data));
+          if (msg.type === 'answer' && typeof msg.sdp === 'string') {
+            await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+          } else if (msg.type === 'state') {
+            const labels: Record<string, string> = {
+              connecting: 'Connecting audio…',
+              requested: 'Dialing customer…',
+              ringing: 'Customer phone ringing…',
+              answered: 'Answered · bridging audio…',
+              connected: 'Connected',
+              uncertain: 'Call request uncertain · verify before redialing',
+              completed: 'Call ended',
+              no_answer: 'Customer did not answer',
+              failed: 'Call failed',
+            };
+            const cause = msg.hangup_cause ? ' · ' + String(msg.hangup_cause) : '';
+            setStatus((labels[msg.status] || String(msg.status)) + (msg.completed ? cause : ''));
+            if (msg.status === 'connected' || msg.status === 'answered') {
+              setConnectedAt(prev => prev ?? Date.now());
+            }
+            if (msg.status === 'uncertain') {
+              setUncertain(true);
+            }
+            if (msg.completed) {
+              cleanupBrowserMedia();
+              setRunId(null);
+              setActiveMode(null);
+            }
+          } else if (msg.type === 'error') {
+            toast.error(String(msg.error || 'Calling error'));
+            setStatus(String(msg.error || 'Calling error'));
+            cleanupBrowserMedia();
+            setRunId(null);
+            setActiveMode(null);
+          }
+        } catch {
+          // ignore malformed control frame
+        }
+      };
+
+      ws.onerror = () => {
+        setStatus('Audio connection error');
+        toast.error('Could not connect audio gateway.');
+      };
+
+      ws.onclose = () => {
+        if (pcRef.current === pc) {
+          cleanupBrowserMedia();
+          setRunId(null);
+          setActiveMode(null);
+          setStatus(prev => (prev && prev.startsWith('Call ended') ? prev : 'Call disconnected'));
+        }
+      };
+    } catch (error) {
+      cleanupBrowserMedia();
+      if (createdRunId !== null) {
+        void fetch('/api/sales/softphone/hangup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ runId: createdRunId }),
+        }).catch(() => {});
+      }
+      setRunId(null);
+      setActiveMode(null);
+      const message = error instanceof Error ? error.message : 'Browser call unavailable';
+      setStatus(message);
+      toast.error(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function callSip() {
+    if (busy || runId !== null || uncertain || !caps?.registeredPhone) return;
     setBusy(true);
     try {
       const response = await fetch('/api/sales/softphone', {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({dealId:id}),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dealId: id }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Call unavailable');
-      if (!Number.isSafeInteger(result.runId)) { setUncertain(true); throw new Error('Call reference unavailable. Verify your phone before retrying.'); }
+      if (!Number.isSafeInteger(result.runId)) {
+        setUncertain(true);
+        throw new Error('Call reference unavailable. Verify your phone before retrying.');
+      }
       setRunId(result.runId);
+      setActiveMode('sip');
       setStatus('Request accepted · waiting for phone to ring');
       toast.success('Call requested. Answer your registered phone.');
     } catch (error) {
       setUncertain(true);
       toast.error(error instanceof Error ? error.message : 'Call unavailable');
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   }
-  return <section aria-label="AgentsOS phone" className="fixed bottom-4 right-4 z-50 w-[calc(100%-2rem)] max-w-sm rounded-xl border bg-popover text-popover-foreground p-4 shadow-xl">
-    <div className="flex items-center justify-between gap-2">
-      <h2 className="font-semibold">AgentsOS Phone</h2>
-      <Button size="sm" variant="ghost" aria-expanded={!minimized} onClick={() => setMinimized(v => !v)}>{minimized ? 'Expand' : 'Minimize'}</Button>
-      <Button size="sm" variant="ghost" disabled={busy || runId !== null} onClick={close}>Close</Button>
-    </div>
-    <p className="mt-2 break-words font-medium">{name}</p>
-    <p className="text-sm tabular-nums">{phone}</p>
-    {status && <p role="status" className="mt-2 text-sm">{status}</p>}
-    {!minimized && <div className="mt-3 space-y-3">
-      <p className="text-xs text-muted-foreground">Current mode: registered SIP phone. Audio and hangup remain on your phone. Browser audio is not available yet.</p>
-      {phoneMode === 'checking' && <p role="status" className="text-xs">Checking calling service…</p>}
-      {phoneMode === 'unavailable' && <p role="alert" className="text-sm">Registered phone mode is unavailable.</p>}
-      {phoneMode === 'unknown' && <p className="text-xs">Calling service configuration could not be verified. Contact your administrator before placing a call.</p>}
-      {uncertain && <p role="alert" className="text-sm">Check your phone and call history before closing and retrying. A request may already have been accepted.</p>}
-      <Button className="w-full" disabled={busy || runId !== null || uncertain || phoneMode !== 'sip'} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Tracking call status' : 'Call via registered phone'}</Button>
-      {runId !== null && <Button className="w-full" variant="destructive" disabled={busy} onClick={() => void hangup()}>Cancel / Hang up</Button>}
-    </div>}
-  </section>;
 
+  const inCall = runId !== null;
+  const isBrowserActive = inCall && activeMode === 'browser';
+
+  return (
+    <section
+      aria-label="AgentsOS phone"
+      className="fixed bottom-4 right-4 z-50 w-[calc(100%-2rem)] max-w-sm rounded-xl border bg-popover text-popover-foreground p-4 shadow-xl"
+    >
+      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">AgentsOS Phone</h2>
+        <div className="flex items-center gap-1">
+          <Button size="sm" variant="ghost" aria-expanded={!minimized} onClick={() => setMinimized(v => !v)}>
+            {minimized ? 'Expand' : 'Minimize'}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy || inCall} onClick={close}>
+            Close
+          </Button>
+        </div>
+      </div>
+      <p className="mt-2 break-words font-medium">{name}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm tabular-nums">{phone}</p>
+        {connectedAt !== null && (
+          <span className="text-xs font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">
+            {formatTimer(elapsed)}
+          </span>
+        )}
+      </div>
+      {status && <p role="status" className="mt-2 text-sm">{status}</p>}
+      {!minimized && (
+        <div className="mt-3 space-y-3">
+          {phoneMode === 'checking' && <p role="status" className="text-xs">Checking calling service…</p>}
+          {phoneMode === 'browser' && (
+            <p className="text-xs text-muted-foreground">
+              Single-leg browser call via AgentsOS. Audio runs directly in your browser (1 PSTN leg, recorded).
+            </p>
+          )}
+          {phoneMode === 'sip' && (
+            <p className="text-xs text-muted-foreground">
+              Registered SIP phone mode (2 legs). Browser calling is not enabled on the server.
+            </p>
+          )}
+          {phoneMode === 'unavailable' && (
+            <p role="alert" className="text-sm">Calling mode is not enabled on the server.</p>
+          )}
+          {phoneMode === 'unknown' && (
+            <p className="text-xs">Calling service configuration could not be verified. Contact your administrator before placing a call.</p>
+          )}
+          {uncertain && (
+            <p role="alert" className="text-sm">Check your phone and call history before closing and retrying. A request may already have been accepted.</p>
+          )}
+
+          {!inCall && caps?.browserAudio && (
+            <Button
+              className="w-full"
+              disabled={busy || uncertain}
+              onClick={() => void callBrowser()}
+            >
+              <Phone className="mr-2 size-4" />
+              {busy ? 'Starting…' : 'Call from browser (1-leg)'}
+            </Button>
+          )}
+
+          {!inCall && caps?.registeredPhone && (
+            <Button
+              className="w-full"
+              variant={caps.browserAudio ? 'outline' : 'default'}
+              disabled={busy || uncertain}
+              onClick={() => void callSip()}
+            >
+              {busy ? 'Requesting…' : caps.browserAudio ? 'Fallback: registered SIP phone (2-leg)' : 'Call via registered phone'}
+            </Button>
+          )}
+
+          {isBrowserActive && (
+            <div className="space-y-2">
+              <div className="flex gap-2">
+                <Button size="sm" variant={muted ? 'secondary' : 'outline'} className="flex-1" onClick={toggleMute}>
+                  {muted ? <MicOff className="mr-1.5 size-4" /> : <Mic className="mr-1.5 size-4" />}
+                  {muted ? 'Unmute' : 'Mute'}
+                </Button>
+                <Button size="sm" variant="outline" className="flex-1" onClick={() => setShowKeypad(v => !v)}>
+                  {showKeypad ? 'Hide keypad' : 'Keypad'}
+                </Button>
+              </div>
+              {showKeypad && (
+                <div className="grid grid-cols-3 gap-1.5" aria-label="DTMF keypad">
+                  {['1','2','3','4','5','6','7','8','9','*','0','#'].map(d => (
+                    <Button key={d} size="sm" variant="outline" onClick={() => sendDtmf(d)}>
+                      {d}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {inCall && (
+            <Button className="w-full" variant="destructive" disabled={busy} onClick={() => void hangup()}>
+              Hang up
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function ChatButton({ id }: { id: string }) {

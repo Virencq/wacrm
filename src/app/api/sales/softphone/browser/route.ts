@@ -1,0 +1,99 @@
+import { NextResponse } from 'next/server';
+import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
+
+export async function POST(request: Request) {
+  try {
+    if (request.headers.get('sec-fetch-site') === 'cross-site')
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const ctx = await getCurrentAccount();
+    const body = await request.json();
+    const dealId = body?.dealId;
+    if (
+      typeof dealId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(dealId)
+    )
+      return NextResponse.json({ error: 'Invalid lead' }, { status: 400 });
+
+    // SIP-independent authorization: verifies open assigned deal, role, and opt-out.
+    const { data, error } = await ctx.supabase.rpc('browser_call_context', {
+      p_deal: dealId,
+    });
+    if (
+      error ||
+      !data ||
+      data.account_id !== ctx.accountId ||
+      data.user_id !== ctx.userId
+    )
+      return NextResponse.json(
+        { error: 'Lead unavailable, opted out, or not assigned to you' },
+        { status: 403 }
+      );
+
+    const origin = process.env.WACRM_SOFTPHONE_ORIGIN;
+    const secret = process.env.WACRM_SOFTPHONE_SECRET;
+    if (
+      !origin ||
+      !secret ||
+      secret.length < 32 ||
+      process.env.WACRM_SOFTPHONE_ACCOUNT_ID !== ctx.accountId
+    )
+      return NextResponse.json(
+        { error: 'Server calling not configured' },
+        { status: 503 }
+      );
+
+    const url = new URL('/api/v1/telephony/browser-phone/session', origin);
+    if (
+      url.protocol !== 'https:' &&
+      !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))
+    )
+      return NextResponse.json({ error: 'Invalid calling server' }, { status: 503 });
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + secret,
+      },
+      body: JSON.stringify(data),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const status =
+        res.status === 409 ? 409 : res.status === 503 ? 503 : res.status === 403 ? 403 : 502;
+      let message = 'Browser calling unavailable';
+      try {
+        const errBody = await res.json();
+        if (typeof errBody?.detail === 'string') message = errBody.detail;
+      } catch {
+        // Keep generic message
+      }
+      return NextResponse.json({ error: message }, { status });
+    }
+
+    const payload = await res.json();
+    if (
+      !Number.isSafeInteger(payload?.run_id) ||
+      typeof payload?.session_token !== 'string' ||
+      typeof payload?.ws_url !== 'string'
+    )
+      return NextResponse.json({ error: 'Invalid call session' }, { status: 502 });
+
+    return NextResponse.json(
+      {
+        runId: payload.run_id,
+        sessionToken: payload.session_token,
+        expiresAt: payload.expires_at,
+        wsUrl: payload.ws_url,
+        iceServers: Array.isArray(payload.ice_servers) ? payload.ice_servers : [],
+        iceTransportPolicy:
+          payload.ice_transport_policy === 'relay' ? 'relay' : 'all',
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}
