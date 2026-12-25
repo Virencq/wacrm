@@ -99,6 +99,21 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
     void poll();
     return () => { stopped = true; clearTimeout(timer); };
   }, [runId]);
+  async function hangup() {
+    if (busy || runId === null) return;
+    setBusy(true);
+    try {
+      const response = await fetch('/api/sales/softphone/hangup', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({runId}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Hangup not confirmed');
+      if (result.completed) { setRunId(null); setStatus('Call ended'); }
+      else toast.success('Hangup requested. Waiting for provider confirmation.');
+    } catch(error) {
+      toast.error(error instanceof Error ? error.message : 'Hangup not confirmed');
+    } finally { setBusy(false); }
+  }
   async function call() {
     if (busy || runId !== null || uncertain || phoneMode !== 'sip') return;
     setBusy(true);
@@ -134,6 +149,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
       {phoneMode === 'unknown' && <p className="text-xs">Calling service configuration could not be verified. Contact your administrator before placing a call.</p>}
       {uncertain && <p role="alert" className="text-sm">Check your phone and call history before closing and retrying. A request may already have been accepted.</p>}
       <Button className="w-full" disabled={busy || runId !== null || uncertain || phoneMode !== 'sip'} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Tracking call status' : 'Call via registered phone'}</Button>
+      {runId !== null && <Button className="w-full" variant="destructive" disabled={busy} onClick={() => void hangup()}>Cancel / Hang up</Button>}
     </div>}
   </section>;
 
