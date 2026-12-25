@@ -45,7 +45,8 @@ export function validateSalesEvent(input: unknown, accountId: string) {
         b.duration_seconds > 86400)) ||
     ['product', 'name', 'email', 'company', 'deal_title'].some(
       (k) => b[k] != null && (typeof b[k] !== 'string' || b[k].length > 200)
-    )
+    ) ||
+    (b.deal_id != null && (typeof b.deal_id !== 'string' || !isUuid(b.deal_id)))
   )
     return null;
   const link = signedInRunLink(b.link);
@@ -85,6 +86,7 @@ export function validateSalesEvent(input: unknown, accountId: string) {
     name: b.name,
     email: b.email,
     company: b.company,
+    deal_id: typeof b.deal_id === 'string' ? b.deal_id : null,
     follow_up_deal_id: b.follow_up_deal_id ?? null,
     // Preserve Postgres sub-millisecond precision for the optimistic equality check.
     expected_follow_up_at: b.expected_follow_up_at ?? null,
