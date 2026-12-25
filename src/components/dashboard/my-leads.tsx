@@ -94,8 +94,30 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+
+  function releaseWakeLock() {
+    if (wakeLockRef.current) {
+      void wakeLockRef.current.release().catch(() => {});
+      wakeLockRef.current = null;
+    }
+  }
+
+  function acquireWakeLock() {
+    try {
+      const nav = navigator as Navigator & { wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> } };
+      if (!nav.wakeLock || wakeLockRef.current) return;
+      void nav.wakeLock.request('screen').then(sentinel => {
+        if (streamRef.current) wakeLockRef.current = sentinel;
+        else void sentinel.release().catch(() => {});
+      }).catch(() => {});
+    } catch {
+      // Wake Lock not supported; ignore safely.
+    }
+  }
 
   function cleanupBrowserMedia() {
+    releaseWakeLock();
     if (wsRef.current) {
       try { wsRef.current.close(); } catch { /* ignore */ }
       wsRef.current = null;
@@ -277,6 +299,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
         video: false,
       });
       streamRef.current = localStream;
+      acquireWakeLock();
 
       setStatus('Authorizing call…');
       const response = await fetch('/api/sales/softphone/browser', {
@@ -444,7 +467,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
       aria-label="AgentsOS phone"
       className="fixed bottom-4 right-4 z-50 w-[calc(100%-2rem)] max-w-sm rounded-xl border bg-popover text-popover-foreground p-4 shadow-xl"
     >
-      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+      <audio ref={audioRef} autoPlay playsInline className="sr-only" />
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">AgentsOS Phone</h2>
         <div className="flex items-center gap-1">
@@ -471,7 +494,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
           {phoneMode === 'checking' && <p role="status" className="text-xs">Checking calling service…</p>}
           {phoneMode === 'browser' && (
             <p className="text-xs text-muted-foreground">
-              Single-leg browser call via AgentsOS. Audio runs directly in your browser (1 PSTN leg, recorded).
+              Single-leg browser call via AgentsOS · Recorded &amp; transcribed automatically. Keep this tab open during the call.
             </p>
           )}
           {phoneMode === 'sip' && (
@@ -500,14 +523,13 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
             </Button>
           )}
 
-          {!inCall && caps?.registeredPhone && (
+          {!inCall && !caps?.browserAudio && caps?.registeredPhone && (
             <Button
               className="w-full"
-              variant={caps.browserAudio ? 'outline' : 'default'}
               disabled={busy || uncertain}
               onClick={() => void callSip()}
             >
-              {busy ? 'Requesting…' : caps.browserAudio ? 'Fallback: registered SIP phone (2-leg)' : 'Call via registered phone'}
+              {busy ? 'Requesting…' : 'Call via registered phone'}
             </Button>
           )}
 
