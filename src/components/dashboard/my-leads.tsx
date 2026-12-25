@@ -89,8 +89,8 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
         if (!res.ok) throw new Error();
         const result = await res.json();
         if (stopped) return;
-        const labels: Record<string,string> = {requested:'Call requested',employee_answered:'Employee answered · customer dialing requested',completed:'Call ended',no_answer:'Employee unanswered',failed:'Call failed',expired:'Call expired'};
-        setStatus(labels[result.status] || 'Call status pending');
+        const labels: Record<string,string> = {requested:'Request accepted · waiting for phone to ring',employee_ringing:'Employee phone ringing',employee_answered:'Employee answered · customer dialing requested',completed:'Call ended',no_answer:'Employee unanswered',failed:'Call failed',expired:'Call expired'};
+        setStatus((labels[result.status] || 'Call status pending') + (result.completed && result.hangup_cause ? ' · ' + String(result.hangup_cause) : '') + (!result.completed && result.status === 'requested' && Date.now()-started > 45000 ? ' · No ringing confirmation. Check Plivo call logs and SIP registration.' : ''));
         if (result.completed) { setRunId(null); return; }
       } catch { if (!stopped) setStatus('Status unavailable'); }
       if (!stopped && Date.now()-started < 36*60*1000) timer = setTimeout(poll,3000);
@@ -111,7 +111,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
       if (!response.ok) throw new Error(result.error || 'Call unavailable');
       if (!Number.isSafeInteger(result.runId)) { setUncertain(true); throw new Error('Call reference unavailable. Verify your phone before retrying.'); }
       setRunId(result.runId);
-      setStatus('Call requested');
+      setStatus('Request accepted · waiting for phone to ring');
       toast.success('Call requested. Answer your registered phone.');
     } catch (error) {
       setUncertain(true);
@@ -133,7 +133,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
       {phoneMode === 'unavailable' && <p role="alert" className="text-sm">Registered phone mode is unavailable.</p>}
       {phoneMode === 'unknown' && <p className="text-xs">Calling service configuration could not be verified. Contact your administrator before placing a call.</p>}
       {uncertain && <p role="alert" className="text-sm">Check your phone and call history before closing and retrying. A request may already have been accepted.</p>}
-      <Button className="w-full" disabled={busy || runId !== null || uncertain || phoneMode !== 'sip'} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Call in progress' : 'Call via registered phone'}</Button>
+      <Button className="w-full" disabled={busy || runId !== null || uncertain || phoneMode !== 'sip'} onClick={() => void call()}>{busy ? 'Requesting…' : runId !== null ? 'Tracking call status' : 'Call via registered phone'}</Button>
     </div>}
   </section>;
 
