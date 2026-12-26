@@ -44,6 +44,7 @@ type QueueItem = {
 const OUTCOMES = [
   'No answer',
   'Busy / Switch off',
+  'Call failed / disconnected',
   'Callback requested',
   'Interested',
   'Quotation requested',
@@ -54,10 +55,11 @@ const OUTCOMES = [
   'Other',
 ] as const;
 
-const NO_NOTE_OUTCOMES = new Set(['No answer', 'Busy / Switch off']);
+const NO_NOTE_OUTCOMES = new Set(['No answer', 'Busy / Switch off', 'Call failed / disconnected']);
 const NEXT_DUE_REQUIRED = new Set([
   'No answer',
   'Busy / Switch off',
+  'Call failed / disconnected',
   'Callback requested',
   'Interested',
   'Quotation requested',
@@ -231,6 +233,13 @@ export function SalesWorkspace({
   const [lossReason, setLossReason] = useState('');
   const [next, setNext] = useState('');
   const [saving, setSaving] = useState(false);
+  const nextDueRequired = !!action && (action.kind === 'reschedule' || (!manager && NEXT_DUE_REQUIRED.has(outcome)));
+  const validationMessage = !action ? '' :
+    !manager && !outcome ? 'Select a conversation outcome to save.' :
+    !manager && outcome === 'Not interested' && !lossReason ? 'Choose a loss reason.' :
+    !note.trim() && (manager || !NO_NOTE_OUTCOMES.has(outcome)) ? 'Enter outcome notes.' :
+    nextDueRequired && !next ? 'Choose the next follow-up date.' :
+    next && (!Number.isFinite(Date.parse(next)) || Date.parse(next) <= Date.now()) ? 'Choose a future follow-up date.' : '';
   const [edit, setEdit] = useState<{
     deal: Deal;
     stages: PipelineStage[];
@@ -350,7 +359,8 @@ export function SalesWorkspace({
     setNext('');
   }
   async function submit() {
-    if (!action || saving || (!manager && !outcome)) return;
+    if (!action || saving) return;
+    if (validationMessage) { toast.error(validationMessage); return; }
     const noteOptional = !manager && NO_NOTE_OUTCOMES.has(outcome);
     const trimmedNote = note.trim();
     if (!trimmedNote && !noteOptional) return;
@@ -374,7 +384,9 @@ export function SalesWorkspace({
         ? 'Attempted call — no answer'
         : outcome === 'Busy / Switch off'
           ? 'Line busy / switched off'
-          : '';
+          : outcome === 'Call failed / disconnected'
+            ? 'Call attempt failed or disconnected. Customer response not confirmed.'
+            : '';
     const finalNote = trimmedNote || defaultNote;
     const formattedNote = manager
       ? finalNote
@@ -828,7 +840,7 @@ export function SalesWorkspace({
           )}
           {!manager && (
             <label className="grid gap-1 text-sm">
-              Conversation outcome
+              Conversation outcome <span className="text-muted-foreground">· required</span>
               <select
                 value={outcome}
                 onChange={(e) => {
@@ -908,6 +920,7 @@ export function SalesWorkspace({
               ))}
             </div>
           </div>
+          {validationMessage && <p role="status" className="text-xs text-muted-foreground">{validationMessage}</p>}
           <DialogFooter>
             <Button
               variant="outline"
@@ -917,13 +930,7 @@ export function SalesWorkspace({
               Cancel
             </Button>
             <Button
-              disabled={
-                saving ||
-                (!manager && !outcome) ||
-                (!note.trim() && (manager || !NO_NOTE_OUTCOMES.has(outcome))) ||
-                (!manager && outcome === 'Not interested' && !lossReason) ||
-                ((action?.kind === 'reschedule' || (!manager && NEXT_DUE_REQUIRED.has(outcome))) && !next)
-              }
+              disabled={saving || !!validationMessage}
               onClick={submit}
             >
               {saving ? 'Saving…' : 'Save outcome'}
