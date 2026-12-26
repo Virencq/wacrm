@@ -1,5 +1,7 @@
 'use client'
 
+import { AdminCallHistory } from '@/components/dashboard/admin-call-history'
+
 import { SalesActivity } from '@/components/dashboard/owner-performance'
 
 import Link from 'next/link'
@@ -175,6 +177,7 @@ function OverviewDashboard() {
           )}
         </nav>
       )}
+      {accountId && (profile?.account_role === 'owner' || profile?.account_role === 'admin') && <AdminCallHistory />}
       {accountId && profile?.account_role === 'owner' && <CompanyProtection key={accountId} accountId={accountId} />}
       {accountId && canSendMessages && <SalesWorkspace key={accountId} accountId={accountId} manager={canEditSettings} owner={profile?.account_role === 'owner'} days={range} />}
       {canEditSettings && (
