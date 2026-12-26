@@ -32,3 +32,7 @@ The sales cards show missing company/city, stronger rating colours, and request-
 The owner command centre shows open/hot/due/unassigned counts, team period performance, and existing quotation totals/pending approvals before the queue; advanced workspace tools are expandable. The sidebar displays the stored account name for both roles. Owners can change that name in Settings → Members; no installation-specific company name is hard-coded.
 
 Company Protection reads loss reviews and then the referenced deals separately under existing RLS instead of relying on a cached PostgREST relationship. On failure the owner sees the affected read and database error code rather than a claim that migration 071 is necessarily missing. Verify the deployed migration and schema cache if errors persist. This refinement introduces no database migration beyond the already-required migration 082.
+
+### Browser phone gateway
+
+For browser calls, `WACRM_SOFTPHONE_ORIGIN` identifies the server-to-server AgentsOS API. If this is a loopback address or differs from the browser-facing hostname, set `WACRM_SOFTPHONE_PUBLIC_ORIGIN` to the exact public HTTPS origin configured as `PLIVO_SOFTPHONE_PUBLIC_ORIGIN` in AgentsOS. For example, the API can remain `http://127.0.0.1:8000` while the browser gateway is `https://agentos.justlast.in`. The browser session response must match the configured gateway origin and session path before WACRM releases the one-time session token. Restart WACRM after changing its environment.
