@@ -100,6 +100,18 @@ export function leadCard(input: LeadCardInput) {
   const issued = input.last_issued_quote;
   const quoteTotal = typeof issued?.total_paise === 'number' && Number.isSafeInteger(issued.total_paise) && issued.total_paise >= 0
     ? issued.total_paise : null;
+  const istToday = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  let quoteExpiry: { label: string; tone: 'expired' | 'urgent' } | null = null;
+  if (typeof issued?.valid_till === 'string' && /^\d{4}-\d{2}-\d{2}/.test(issued.valid_till)) {
+    const validDate = issued.valid_till.slice(0, 10);
+    const diffDays = Math.round((Date.parse(validDate + 'T00:00:00Z') - Date.parse(istToday + 'T00:00:00Z')) / 86_400_000);
+    if (diffDays < 0) quoteExpiry = { label: 'Expired', tone: 'expired' };
+    else if (diffDays === 0) quoteExpiry = { label: 'Expires today', tone: 'urgent' };
+    else if (diffDays <= 3) quoteExpiry = { label: `Expires in ${diffDays}d`, tone: 'urgent' };
+  }
+  const staleDays = recordedAt
+    ? Math.max(0, Math.floor((Date.now() - Date.parse(recordedAt)) / 86_400_000))
+    : null;
   // Guidance only; never automatically issue a quotation.
   const requestText = callSummary || previewText;
   const asksForQuote = /\b(?:send|arrange|prepare|share|provide|need|request(?:ed|s)?|want|require(?:s)?|looking for)\b[^.!?]{0,65}\b(?:quotation|quote|pricing|price list)\b/i.test(requestText)
@@ -116,7 +128,7 @@ export function leadCard(input: LeadCardInput) {
     : 'Confirm requirement and schedule the next step.';
   return {
     heading, useEnquiryHeadline: generic, people, missingCustomer, preview, fullNotes, quote,
-    callSummary, recordedAt, quoteTotal, quoteValidTill: issued?.valid_till ?? null, nextAction,
+    callSummary, recordedAt, staleDays, quoteTotal, quoteValidTill: issued?.valid_till ?? null, quoteExpiry, nextAction,
     phone: input.phone_opted_out_at ? null : input.phone,
   };
 }

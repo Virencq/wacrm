@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { SalesActivity } from './owner-performance';
-import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis, Mic, MicOff, Phone } from 'lucide-react';
+import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis, Mic, MicOff, Phone, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { signedInRunLink } from '@/lib/sales/run-link';
@@ -76,13 +76,30 @@ function formatTimer(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function CallPanel({ id, name, phone, close }: { id: string; name: string; phone: string; close: () => void }) {
+function CallPanel({
+  id,
+  name,
+  phone,
+  close,
+  onCallEnded,
+  nextLead,
+  onDialNext,
+}: {
+  id: string;
+  name: string;
+  phone: string;
+  close: () => void;
+  onCallEnded?: () => void;
+  nextLead?: { id: string; name: string; phone: string } | null;
+  onDialNext?: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [runId, setRunId] = useState<number | null>(null);
   const [activeMode, setActiveMode] = useState<'browser' | 'sip' | null>(null);
   const [status, setStatus] = useState('');
   const [minimized, setMinimized] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [callFinished, setCallFinished] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showKeypad, setShowKeypad] = useState(false);
   const [connectedAt, setConnectedAt] = useState<number | null>(null);
@@ -95,6 +112,15 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
   const wsRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const endedFiredRef = useRef(false);
+
+  function fireCallEndedOnce() {
+    setCallFinished(true);
+    if (!endedFiredRef.current) {
+      endedFiredRef.current = true;
+      onCallEnded?.();
+    }
+  }
 
   function releaseWakeLock() {
     if (wakeLockRef.current) {
@@ -215,6 +241,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
         if (result.completed) {
           setRunId(null);
           setActiveMode(null);
+          fireCallEndedOnce();
           return;
         }
       } catch {
@@ -270,6 +297,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
         setRunId(null);
         setActiveMode(null);
         setStatus('Call ended');
+        fireCallEndedOnce();
       } else {
         toast.success('Hangup requested. Waiting for provider confirmation.');
       }
@@ -278,6 +306,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
         cleanupBrowserMedia();
         setRunId(null);
         setActiveMode(null);
+        fireCallEndedOnce();
       }
       toast.error(error instanceof Error ? error.message : 'Hangup not confirmed');
     } finally {
@@ -287,6 +316,8 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
 
   async function callBrowser() {
     if (busy || runId !== null || uncertain || !caps?.browserAudio) return;
+    endedFiredRef.current = false;
+    setCallFinished(false);
     setBusy(true);
     setStatus('Requesting microphone…');
     let createdRunId: number | null = null;
@@ -387,6 +418,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
               cleanupBrowserMedia();
               setRunId(null);
               setActiveMode(null);
+              fireCallEndedOnce();
             }
           } else if (msg.type === 'error') {
             toast.error(String(msg.error || 'Calling error'));
@@ -411,6 +443,7 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
           setRunId(null);
           setActiveMode(null);
           setStatus(prev => (prev && prev.startsWith('Call ended') ? prev : 'Call disconnected'));
+          fireCallEndedOnce();
         }
       };
     } catch (error) {
@@ -434,6 +467,8 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
 
   async function callSip() {
     if (busy || runId !== null || uncertain || !caps?.registeredPhone) return;
+    endedFiredRef.current = false;
+    setCallFinished(false);
     setBusy(true);
     try {
       const response = await fetch('/api/sales/softphone', {
@@ -471,6 +506,16 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">AgentsOS Phone</h2>
         <div className="flex items-center gap-1">
+          {minimized && isBrowserActive && (
+            <Button size="sm" variant={muted ? 'secondary' : 'outline'} aria-label={muted ? 'Unmute' : 'Mute'} onClick={toggleMute}>
+              {muted ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
+            </Button>
+          )}
+          {minimized && inCall && (
+            <Button size="sm" variant="destructive" disabled={busy} onClick={() => void hangup()}>
+              Hang up
+            </Button>
+          )}
           <Button size="sm" variant="ghost" aria-expanded={!minimized} onClick={() => setMinimized(v => !v)}>
             {minimized ? 'Expand' : 'Minimize'}
           </Button>
@@ -530,6 +575,17 @@ function CallPanel({ id, name, phone, close }: { id: string; name: string; phone
               onClick={() => void callSip()}
             >
               {busy ? 'Requesting…' : 'Call via registered phone'}
+            </Button>
+          )}
+
+          {!inCall && callFinished && nextLead && onDialNext && (
+            <Button
+              className="w-full"
+              variant="outline"
+              onClick={onDialNext}
+            >
+              <Phone className="mr-2 size-4" />
+              Next due: {nextLead.name}
             </Button>
           )}
 
@@ -664,11 +720,60 @@ export function MyLeads({
   heading?: string;
 }) {
   const [dialTarget, setDialTarget] = useState<{ id: string; name: string; phone: string } | null>(null);
+  const [query, setQuery] = useState('');
   const list = data?.queue ?? [];
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleList = normalizedQuery
+    ? list.filter((item) => {
+        const ctx = item.customer_context;
+        const haystack = [
+          item.title,
+          item.contact_name,
+          item.company,
+          item.phone_opted_out_at ? '' : item.phone,
+          ctx?.customer_name,
+          ctx?.contact_name,
+          ctx?.city,
+          ctx?.state,
+          item.stage,
+          item.enquiry_notes,
+          item.last_note,
+          item.latest_call?.summary,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(normalizedQuery);
+      })
+    : list;
+  const activeLead = dialTarget ? list.find((l) => l.id === dialTarget.id) ?? null : null;
+  const nextCallableLead = dialTarget
+    ? list.find((l) => l.id !== dialTarget.id && !l.phone_opted_out_at && !!leadCard(l).phone) ?? null
+    : null;
+  const nextLeadTarget = nextCallableLead
+    ? {
+        id: nextCallableLead.id,
+        name: nextCallableLead.company || nextCallableLead.contact_name || leadCard(nextCallableLead).heading,
+        phone: leadCard(nextCallableLead).phone!,
+      }
+    : null;
   const newFilters = (['new', 'overdue', 'quoted', 'approval'] as const).filter(key => typeof data?.[key] === 'number');
   return (
     <div className="w-full space-y-3">
-      {dialTarget && <CallPanel key={dialTarget.id} {...dialTarget} close={() => setDialTarget(null)} />}
+      {dialTarget && (
+        <CallPanel
+          key={dialTarget.id}
+          {...dialTarget}
+          close={() => setDialTarget(null)}
+          onCallEnded={
+            activeLead
+              ? () => action(activeLead, activeLead.follow_up_at ? 'complete' : 'reschedule')
+              : undefined
+          }
+          nextLead={nextLeadTarget}
+          onDialNext={nextLeadTarget ? () => setDialTarget(nextLeadTarget) : undefined}
+        />
+      )}
       <h2 className="sr-only">{heading}{name ? ' · ' + name : ''}</h2>
       {(error || !data) && <Button variant="outline" size="sm" onClick={refresh} disabled={busy}>Refresh</Button>}
       {error ? (
@@ -718,6 +823,27 @@ export function MyLeads({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">My leads <span className="text-muted-foreground text-xs font-normal">({data.open} open)</span></h2>
             <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search aria-hidden className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+              <input
+                type="search"
+                aria-label="Search leads on this page"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search name, company, phone…"
+                className="w-56 max-w-full rounded-md border bg-background py-2 pr-8 pl-8 text-sm focus-visible:ring-2"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQuery('')}
+                  className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
             <Button variant="outline" size="sm" onClick={refresh} disabled={busy} aria-label="Refresh leads"><RefreshCw className="size-4" /></Button>
             <select aria-label="Filter leads" value={filter} onChange={(e) => choose(e.target.value as LeadFilter)}
               className="max-w-full rounded-md border bg-background px-3 py-2 text-sm">
@@ -744,16 +870,22 @@ export function MyLeads({
           </div>
           {busy ? (
             <p role="status">Updating leads…</p>
-          ) : list.length === 0 ? (
+          ) : visibleList.length === 0 ? (
             <div className="bg-muted/40 rounded-xl p-6 text-center">
               <p>
-                {!data.open
-                  ? 'No open leads assigned to you.'
-                  : filter === 'due'
-                    ? 'You’re caught up. No follow-ups due now.'
-                    : 'No leads in this view.'}
+                {normalizedQuery
+                  ? `No leads on this page match “${query.trim()}”.`
+                  : !data.open
+                    ? 'No open leads assigned to you.'
+                    : filter === 'due'
+                      ? 'You’re caught up. No follow-ups due now.'
+                      : 'No leads in this view.'}
               </p>
-              {(filter !== 'all' || offset > 0) && (
+              {normalizedQuery ? (
+                <Button variant="link" onClick={() => setQuery('')}>
+                  Clear search
+                </Button>
+              ) : (filter !== 'all' || offset > 0) && (
                 <Button variant="link" onClick={() => choose('all')}>
                   Show all leads
                 </Button>
@@ -761,7 +893,7 @@ export function MyLeads({
             </div>
           ) : (
             <ol className="divide-border border-border bg-card divide-y rounded-xl border">
-              {list.map((item, index) => {
+              {visibleList.map((item, index) => {
                 const call = signedInRunLink(item.agentsos_link);
                 const istDay = (ms: number) => new Date(ms + 330 * 60_000).toISOString().slice(0, 10);
                 const dueMs = item.follow_up_at ? Date.parse(item.follow_up_at) : NaN;
@@ -780,7 +912,7 @@ export function MyLeads({
                   <li key={item.id} className="px-3 py-3 sm:px-4">
                     <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,20rem)] lg:items-start">
                       <div className="min-w-0 space-y-1">
-                        {index === 0 && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary dark:text-violet-300 text-xs font-medium">Next recommended lead</p>}
+                        {index === 0 && !normalizedQuery && offset === 0 && filter === 'all' && item.bucket !== 3 && <p className="text-primary dark:text-violet-300 text-xs font-medium">Next recommended lead</p>}
                         <div>
                           {card.useEnquiryHeadline && <p className="text-muted-foreground text-xs">Recorded enquiry · confirm requirement</p>}
                           <button type="button" className="text-foreground block max-w-full text-left text-base font-semibold leading-snug break-words hover:underline focus-visible:ring-2" onClick={() => edit(item)}>{card.heading}</button>
@@ -808,13 +940,36 @@ export function MyLeads({
                           {card.missingCustomer.length > 0 && <span className="font-medium text-amber-800 dark:text-amber-300">{card.missingCustomer.join(" & ")} to confirm</span>}
                           {item.stage && <span className="font-medium text-muted-foreground">{item.stage}</span>}
                           {card.quote && <span className={item.quotation_state === 'issued' ? 'font-medium text-emerald-700 dark:text-emerald-300' : 'font-medium text-muted-foreground'}>{card.quote}</span>}
+                          {card.staleDays !== null && card.staleDays >= 3 && (
+                            <span className="rounded-full border border-amber-400/50 bg-amber-100 px-2 py-0.5 font-medium text-amber-900 dark:bg-amber-900/50 dark:text-amber-200">
+                              {card.staleDays}d quiet
+                            </span>
+                          )}
                         </div>
                         {card.preview && <p className="border-primary/30 border-l-2 pl-3 text-sm leading-relaxed break-words"><span className="font-medium">Enquiry: </span>{card.preview}</p>}
                         {card.callSummary && card.callSummary !== card.preview && <p className="text-sm break-words"><span className="font-medium">Latest recorded call: </span>{card.callSummary}</p>}
                         {card.recordedAt && <p className="text-xs text-muted-foreground">Last recorded activity: {new Date(card.recordedAt).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short'})}</p>}
                         {card.quoteTotal !== null && (
-                          <p className="text-sm"><span className="text-muted-foreground">Last issued quote (before GST): </span><strong>{rupees(card.quoteTotal)}</strong>
-                            {card.quoteValidTill && <span className="text-muted-foreground"> · Valid until {card.quoteValidTill}</span>}
+                          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+                            <span>
+                              <span className="text-muted-foreground">Last issued quote (before GST): </span>
+                              <strong>{rupees(card.quoteTotal)}</strong>
+                            </span>
+                            <span className="text-muted-foreground text-xs">
+                              (~{rupees(Math.round(card.quoteTotal * 1.18))} est. incl. 18% GST)
+                            </span>
+                            {card.quoteValidTill && <span className="text-muted-foreground">· Valid until {card.quoteValidTill}</span>}
+                            {card.quoteExpiry && (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                  card.quoteExpiry.tone === 'expired'
+                                    ? 'border border-rose-400/50 bg-rose-100 text-rose-900 dark:bg-rose-900/60 dark:text-rose-100'
+                                    : 'border border-amber-400/50 bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-100'
+                                }`}
+                              >
+                                {card.quoteExpiry.label}
+                              </span>
+                            )}
                           </p>
                         )}
                         {item.last_note && <p className="text-sm break-words leading-relaxed"><span className="text-muted-foreground font-medium">Last follow-up: </span>{item.last_note}</p>}

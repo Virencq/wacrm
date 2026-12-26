@@ -28,6 +28,7 @@ type QueueItem = {
   id: string;
   title: string;
   contact_name: string | null;
+  company?: string | null;
   phone: string | null;
   assigned_to?: string | null;
   assignee?: string | null;
@@ -36,7 +37,64 @@ type QueueItem = {
   agentsos_link: string | null;
   phone_opted_out_at: string | null;
   enquiry_notes?: string | null;
+  last_note?: string | null;
+  last_issued_quote?: { total_paise: number | null; issued_at: string | null; valid_till: string | null } | null;
 };
+
+const OUTCOMES = [
+  'No answer',
+  'Busy / Switch off',
+  'Callback requested',
+  'Interested',
+  'Quotation requested',
+  'Negotiation',
+  'Order confirmed',
+  'Not interested',
+  'Wrong number',
+  'Other',
+] as const;
+
+const NO_NOTE_OUTCOMES = new Set(['No answer', 'Busy / Switch off']);
+const NEXT_DUE_REQUIRED = new Set([
+  'No answer',
+  'Busy / Switch off',
+  'Callback requested',
+  'Interested',
+  'Quotation requested',
+  'Negotiation',
+]);
+const LOSS_REASONS = [
+  'Price',
+  'Delivery time',
+  'Bought elsewhere',
+  'No budget / delayed',
+  'Product mismatch',
+  'Other',
+] as const;
+
+function toLocalInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function quickCallbackValue(kind: '2h' | 'tomorrow' | '2d' | 'mon'): string {
+  const d = new Date();
+  if (kind === '2h') {
+    d.setHours(d.getHours() + 2);
+    d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+  } else if (kind === 'tomorrow') {
+    d.setDate(d.getDate() + 1);
+    d.setHours(11, 0, 0, 0);
+  } else if (kind === '2d') {
+    d.setDate(d.getDate() + 2);
+    d.setHours(11, 0, 0, 0);
+  } else {
+    const daysToMon = (8 - d.getDay()) % 7 || 7;
+    d.setDate(d.getDate() + daysToMon);
+    d.setHours(11, 0, 0, 0);
+  }
+  return toLocalInputValue(d);
+}
 type Member = {
   id: string;
   name: string;
@@ -170,6 +228,7 @@ export function SalesWorkspace({
   } | null>(null);
   const [note, setNote] = useState('');
   const [outcome, setOutcome] = useState('');
+  const [lossReason, setLossReason] = useState('');
   const [next, setNext] = useState('');
   const [saving, setSaving] = useState(false);
   const [edit, setEdit] = useState<{
@@ -287,11 +346,19 @@ export function SalesWorkspace({
     setAction({ item, kind });
     setNote('');
     setOutcome('');
+    setLossReason('');
     setNext('');
   }
   async function submit() {
-    if (!action || !note.trim() || saving || (!manager && !outcome)) return;
-    const requiresNext = !manager && ['No answer', 'Interested', 'Quotation requested', 'Negotiation'].includes(outcome);
+    if (!action || saving || (!manager && !outcome)) return;
+    const noteOptional = !manager && NO_NOTE_OUTCOMES.has(outcome);
+    const trimmedNote = note.trim();
+    if (!trimmedNote && !noteOptional) return;
+    if (!manager && outcome === 'Not interested' && !lossReason) {
+      toast.error('Choose a reason before saving.');
+      return;
+    }
+    const requiresNext = !manager && NEXT_DUE_REQUIRED.has(outcome);
     const nextDue = next ? new Date(next) : null;
     if (
       ((action.kind === 'reschedule' || requiresNext) && !nextDue) ||
@@ -302,13 +369,25 @@ export function SalesWorkspace({
       toast.error('Choose a future follow-up date.');
       return;
     }
+    const defaultNote =
+      outcome === 'No answer'
+        ? 'Attempted call — no answer'
+        : outcome === 'Busy / Switch off'
+          ? 'Line busy / switched off'
+          : '';
+    const finalNote = trimmedNote || defaultNote;
+    const formattedNote = manager
+      ? finalNote
+      : outcome === 'Not interested'
+        ? `${outcome} · ${lossReason} · ${finalNote}`
+        : `${outcome} · ${finalNote}`;
     setSaving(true);
     try {
       const { error: err } = await supabase.rpc('sales_follow_up_action', {
         p_deal: action.item.id,
         p_expected_due: action.item.follow_up_at,
         p_action: action.kind,
-        p_note: manager ? note.trim() : outcome + ' · ' + note.trim(),
+        p_note: formattedNote,
         p_next_due: nextDue?.toISOString() ?? null,
       });
       if (err) {
@@ -333,7 +412,7 @@ export function SalesWorkspace({
       setOffset(0);
       refresh();
       if (!manager && outcome === 'Quotation requested') router.push('/quotations?deal=' + encodeURIComponent(item.id));
-      else if (!manager && ['Order confirmed', 'Not interested'].includes(outcome)) void editDeal(item);
+      else if (!manager && ['Order confirmed', 'Not interested', 'Wrong number'].includes(outcome)) void editDeal(item);
     } catch {
       toast.error('Could not record follow-up.');
     } finally {
@@ -723,40 +802,112 @@ export function SalesWorkspace({
                 : 'Schedule follow-up'}
             </DialogTitle>
             <DialogDescription>
-              {[action?.item.contact_name, action ? leadCard({ ...action.item, company: null }).heading : null]
+              {[action?.item.company, action?.item.contact_name, action ? leadCard({ ...action.item, company: action.item.company ?? null }).heading : null]
                 .filter(Boolean)
                 .join(' · ')}
             </DialogDescription>
           </DialogHeader>
+          {action && (action.item.last_issued_quote?.total_paise != null || action.item.last_note) && (
+            <div className="bg-muted/50 space-y-1 rounded-md border px-3 py-2 text-xs">
+              {typeof action.item.last_issued_quote?.total_paise === 'number' && (
+                <p>
+                  <span className="text-muted-foreground">Last quote (before GST): </span>
+                  <strong>{rupees(action.item.last_issued_quote.total_paise)}</strong>
+                  {action.item.last_issued_quote.valid_till && (
+                    <span className="text-muted-foreground"> · Valid until {action.item.last_issued_quote.valid_till}</span>
+                  )}
+                </p>
+              )}
+              {action.item.last_note && (
+                <p className="line-clamp-2 break-words">
+                  <span className="text-muted-foreground">Last follow-up: </span>
+                  {action.item.last_note}
+                </p>
+              )}
+            </div>
+          )}
           {!manager && (
             <label className="grid gap-1 text-sm">
               Conversation outcome
-              <select value={outcome} onChange={(e) => setOutcome(e.target.value)} className="rounded-md border bg-background p-2">
+              <select
+                value={outcome}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setOutcome(val);
+                  if (val !== 'Not interested') setLossReason('');
+                }}
+                className="rounded-md border bg-background p-2"
+              >
                 <option value="">Choose outcome</option>
-                {['No answer', 'Interested', 'Quotation requested', 'Negotiation', 'Order confirmed', 'Not interested', 'Other'].map((value) => <option key={value}>{value}</option>)}
+                {OUTCOMES.map((value) => <option key={value}>{value}</option>)}
               </select>
               {outcome === 'Quotation requested' && <span className="text-xs text-muted-foreground">Save the follow-up, then open quotation creation.</span>}
-              {['Order confirmed', 'Not interested'].includes(outcome) && <span className="text-xs text-muted-foreground">Save the outcome, then review the deal status.</span>}
+              {['Order confirmed', 'Not interested', 'Wrong number'].includes(outcome) && <span className="text-xs text-muted-foreground">Save the outcome, then review the deal status.</span>}
+            </label>
+          )}
+          {!manager && outcome === 'Not interested' && (
+            <label className="grid gap-1 text-sm">
+              Loss reason
+              <select
+                value={lossReason}
+                onChange={(e) => setLossReason(e.target.value)}
+                className="rounded-md border bg-background p-2"
+              >
+                <option value="">Choose reason</option>
+                {LOSS_REASONS.map((reason) => <option key={reason}>{reason}</option>)}
+              </select>
             </label>
           )}
           <label className="grid gap-1 text-sm">
-            Outcome notes / reason
+            <span>
+              Outcome notes / reason
+              {!manager && NO_NOTE_OUTCOMES.has(outcome) && (
+                <span className="text-muted-foreground"> · optional</span>
+              )}
+            </span>
             <Textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              maxLength={manager ? 3000 : 2950}
-              placeholder="What happened? What is the next step?"
+              maxLength={manager ? 3000 : 2900}
+              placeholder={
+                !manager && NO_NOTE_OUTCOMES.has(outcome)
+                  ? 'Optional (leave blank to save default note)'
+                  : 'What happened? What is the next step?'
+              }
             />
           </label>
-          <label className="grid gap-1 text-sm">
-            Next follow-up (local time)
-            {action?.kind === 'complete' && (manager || !['No answer', 'Interested', 'Quotation requested', 'Negotiation'].includes(outcome)) ? ' · optional' : ' · required'}
-            <Input
-              type="datetime-local"
-              value={next}
-              onChange={(e) => setNext(e.target.value)}
-            />
-          </label>
+          <div className="grid gap-1.5 text-sm">
+            <label className="grid gap-1">
+              <span>
+                Next follow-up (local time)
+                {action?.kind === 'complete' && (manager || !NEXT_DUE_REQUIRED.has(outcome)) ? ' · optional' : ' · required'}
+              </span>
+              <Input
+                type="datetime-local"
+                value={next}
+                onChange={(e) => setNext(e.target.value)}
+              />
+            </label>
+            <div className="flex flex-wrap gap-1.5" aria-label="Quick callback times">
+              {([
+                ['+2 hrs', '2h'],
+                ['Tomorrow 11 AM', 'tomorrow'],
+                ['In 2 days', '2d'],
+                ['Next Mon 11 AM', 'mon'],
+              ] as const).map(([label, kind]) => (
+                <Button
+                  key={kind}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => setNext(quickCallbackValue(kind))}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </div>
           <DialogFooter>
             <Button
               variant="outline"
@@ -768,9 +919,10 @@ export function SalesWorkspace({
             <Button
               disabled={
                 saving ||
-                !note.trim() ||
                 (!manager && !outcome) ||
-                ((action?.kind === 'reschedule' || (!manager && ['No answer', 'Interested', 'Quotation requested', 'Negotiation'].includes(outcome))) && !next)
+                (!note.trim() && (manager || !NO_NOTE_OUTCOMES.has(outcome))) ||
+                (!manager && outcome === 'Not interested' && !lossReason) ||
+                ((action?.kind === 'reschedule' || (!manager && NEXT_DUE_REQUIRED.has(outcome))) && !next)
               }
               onClick={submit}
             >
