@@ -7,6 +7,7 @@ import { SalesActivity } from './owner-performance';
 import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis, Mic, MicOff, Phone, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { formatCallTime, formatCallDuration } from '@/lib/sales/call-format';
 import { signedInRunLink } from '@/lib/sales/run-link';
 import { createClient } from '@/lib/supabase/client';
 import { rupees } from '@/lib/quotations/pricing';
@@ -952,7 +953,13 @@ export function MyLeads({
                         </div>
                         {card.preview && <p className="border-primary/30 border-l-2 pl-3 text-sm leading-relaxed break-words"><span className="font-medium">Enquiry: </span>{card.preview}</p>}
                         {card.callSummary && card.callSummary !== card.preview && <p className="text-sm break-words"><span className="font-medium">Latest recorded call: </span>{card.callSummary}</p>}
-                        {card.recordedAt && <p className="text-xs text-muted-foreground">Last recorded activity: {new Date(card.recordedAt).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short'})}</p>}
+                        {item.latest_call ? (
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs">
+                            <span><span className="text-muted-foreground">Call time </span><strong>{formatCallTime(item.latest_call.at)}</strong></span>
+                            <span><span className="text-muted-foreground">Duration </span><strong>{formatCallDuration(item.latest_call.duration_seconds)}</strong></span>
+                            {item.latest_call.status && <span className="capitalize">{item.latest_call.status.replaceAll('_', ' ')}</span>}
+                          </div>
+                        ) : card.recordedAt && <p className="text-xs text-muted-foreground">Last activity · {formatCallTime(card.recordedAt)}</p>}
                         {card.quoteTotal !== null && (
                           <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
                             <span>

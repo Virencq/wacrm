@@ -1,5 +1,7 @@
 'use client';
 
+import { formatCallTime } from '@/lib/sales/call-format';
+
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -135,11 +137,7 @@ type Overview = {
   activity: Activity[];
 };
 const PAGE_SIZE = 25;
-const fmt = (value: string) =>
-  new Date(value).toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+const fmt = formatCallTime;
 
 function ActivityLine({ event }: { event: Activity }) {
   const changed =

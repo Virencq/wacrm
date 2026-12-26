@@ -11,7 +11,7 @@ export type LeadCustomerContext = {
 };
 export type QuotationState = 'pending' | 'issuing' | 'issued' | 'rejected' | 'review';
 export type LastIssuedQuote = { total_paise: number | null; issued_at: string | null; valid_till: string | null };
-export type LatestCall = { summary: string | null; at: string | null };
+export type LatestCall = { summary: string | null; at: string | null; duration_seconds?: number | null; status?: string | null };
 type LeadCardInput = {
   title: string;
   contact_name: string | null;

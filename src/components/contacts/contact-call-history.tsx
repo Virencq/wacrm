@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/client';
+import { formatCallTime, formatCallDuration } from '@/lib/sales/call-format';
 import { signedInRunLink } from '@/lib/sales/run-link';
 
 type Call = {
@@ -164,14 +165,12 @@ export function ContactCallHistory({
                   {call.provider} · {call.status.replaceAll('_', ' ')}
                 </span>
                 <span className="text-muted-foreground text-xs">
-                  {new Date(
-                    call.started_at ?? call.created_at
-                  ).toLocaleString()}
+                  {formatCallTime(call.started_at ?? call.created_at)}
                 </span>
               </div>
               <p className="text-muted-foreground text-xs capitalize">
                 {call.outcome?.replaceAll('_', ' ') || 'No outcome'} ·{' '}
-                {call.duration_seconds}s
+                {formatCallDuration(call.duration_seconds)}
               </p>
               {call.summary && (
                 <p className="text-sm break-words whitespace-pre-wrap">
