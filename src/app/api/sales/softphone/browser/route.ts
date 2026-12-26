@@ -74,10 +74,11 @@ export async function POST(request: Request) {
     if (!res.ok) {
       const status =
         res.status === 409 ? 409 : res.status === 503 ? 503 : res.status === 403 ? 403 : 502;
-      let message = 'Browser calling unavailable';
+      let message = `AgentsOS browser session failed (HTTP ${res.status}).`;
       try {
         const errBody = await res.json();
-        if (typeof errBody?.detail === 'string') message = errBody.detail;
+        if (typeof errBody?.detail === 'string' && errBody.detail.trim())
+          message = errBody.detail;
       } catch {
         // Keep generic message
       }
