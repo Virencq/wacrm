@@ -60,6 +60,25 @@ export async function POST(request: Request) {
     )
       return NextResponse.json({ error: 'Invalid calling server' }, { status: 503 });
 
+    // The API may use a private/loopback URL while browsers need the public WSS gateway.
+    // Trust only the explicitly configured origin (or the API origin by default).
+    let gateway: URL;
+    try {
+      gateway = new URL(process.env.WACRM_SOFTPHONE_PUBLIC_ORIGIN || url.origin);
+      const local = ['localhost', '127.0.0.1'].includes(gateway.hostname);
+      if (
+        (gateway.protocol !== 'https:' && !(gateway.protocol === 'http:' && local)) ||
+        gateway.username || gateway.password ||
+        gateway.pathname !== '/' || gateway.search || gateway.hash
+      ) throw new Error('Invalid gateway origin');
+      gateway.protocol = gateway.protocol === 'https:' ? 'wss:' : 'ws:';
+    } catch {
+      return NextResponse.json(
+        { error: 'Invalid WACRM_SOFTPHONE_PUBLIC_ORIGIN. Set it to the AgentsOS public HTTPS origin.' },
+        { status: 503 }
+      );
+    }
+
     const res = await fetch(url, {
       method: 'POST',
       headers: {
@@ -99,10 +118,15 @@ export async function POST(request: Request) {
     } catch {
       return NextResponse.json({ error: 'Invalid call session' }, { status: 502 });
     }
-    const localWs =
-      wsParsed.protocol === 'ws:' && ['localhost', '127.0.0.1'].includes(wsParsed.hostname);
-    if (wsParsed.hostname !== url.hostname || (wsParsed.protocol !== 'wss:' && !localWs))
-      return NextResponse.json({ error: 'Invalid calling gateway' }, { status: 502 });
+    if (
+      wsParsed.origin !== gateway.origin ||
+      wsParsed.username || wsParsed.password || wsParsed.search || wsParsed.hash ||
+      wsParsed.pathname !== '/api/v1/telephony/browser-phone/ws/' + payload.run_id
+    )
+      return NextResponse.json(
+        { error: 'Invalid calling gateway. Set WACRM_SOFTPHONE_PUBLIC_ORIGIN to match AgentsOS PLIVO_SOFTPHONE_PUBLIC_ORIGIN.' },
+        { status: 502 }
+      );
 
     return NextResponse.json(
       {
