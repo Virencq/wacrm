@@ -95,7 +95,7 @@ function CallPanel({
 }) {
   const [busy, setBusy] = useState(false);
   const [runId, setRunId] = useState<number | null>(null);
-  const [activeMode, setActiveMode] = useState<'browser' | 'sip' | null>(null);
+  const [activeMode, setActiveMode] = useState<'browser' | 'sip' | 'recovery' | null>(null);
   const [status, setStatus] = useState('');
   const [minimized, setMinimized] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -212,7 +212,7 @@ function CallPanel({
   }, []);
 
   useEffect(() => {
-    if (runId === null || activeMode !== 'sip') return;
+    if (runId === null || (activeMode !== 'sip' && activeMode !== 'recovery')) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const started = Date.now();
@@ -232,16 +232,16 @@ function CallPanel({
           expired: 'Call expired',
         };
         setStatus(
-          (labels[result.status] || 'Call status pending') +
+          (activeMode === 'recovery' && !result.completed ? 'Previous call is still active. End it before dialing again.' : (labels[result.status] || 'Call status pending')) +
             (result.completed && result.hangup_cause ? ' · ' + String(result.hangup_cause) : '') +
-            (!result.completed && result.status === 'requested' && Date.now() - started > 45000
+            (activeMode === 'sip' && !result.completed && result.status === 'requested' && Date.now() - started > 45000
               ? ' · No ringing confirmation. Check Plivo call logs and SIP registration.'
               : '')
         );
         if (result.completed) {
           setRunId(null);
           setActiveMode(null);
-          fireCallEndedOnce();
+          if (activeMode !== 'recovery') fireCallEndedOnce();
           return;
         }
       } catch {
@@ -296,8 +296,8 @@ function CallPanel({
         cleanupBrowserMedia();
         setRunId(null);
         setActiveMode(null);
-        setStatus('Call ended');
-        fireCallEndedOnce();
+        setStatus(activeMode === 'recovery' ? 'Previous call ended. You can dial now.' : 'Call ended');
+        if (activeMode !== 'recovery') fireCallEndedOnce();
       } else {
         toast.success('Hangup requested. Waiting for provider confirmation.');
       }
@@ -339,6 +339,13 @@ function CallPanel({
         body: JSON.stringify({ dealId: id }),
       });
       const session = await response.json();
+      if (response.status === 409 && Number.isSafeInteger(session.activeRunId) && session.activeRunId > 0) {
+        cleanupBrowserMedia();
+        setRunId(session.activeRunId);
+        setActiveMode('recovery');
+        setStatus('Previous call is still active. End it before dialing again.');
+        return;
+      }
       if (!response.ok) throw new Error(session.error || 'Browser calling unavailable');
       if (!Number.isSafeInteger(session.runId) || typeof session.sessionToken !== 'string' || typeof session.wsUrl !== 'string') {
         throw new Error('Invalid browser call session');
@@ -513,7 +520,7 @@ function CallPanel({
           )}
           {minimized && inCall && (
             <Button size="sm" variant="destructive" disabled={busy} onClick={() => void hangup()}>
-              Hang up
+              {activeMode === 'recovery' ? 'End previous call' : 'Hang up'}
             </Button>
           )}
           <Button size="sm" variant="ghost" aria-expanded={!minimized} onClick={() => setMinimized(v => !v)}>
@@ -614,7 +621,7 @@ function CallPanel({
 
           {inCall && (
             <Button className="w-full" variant="destructive" disabled={busy} onClick={() => void hangup()}>
-              Hang up
+              {activeMode === 'recovery' ? 'End previous call' : 'Hang up'}
             </Button>
           )}
         </div>
