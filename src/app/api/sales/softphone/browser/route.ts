@@ -94,14 +94,20 @@ export async function POST(request: Request) {
       const status =
         res.status === 409 ? 409 : res.status === 503 ? 503 : res.status === 403 ? 403 : 502;
       let message = `AgentsOS browser session failed (HTTP ${res.status}).`;
+      let activeRunId: number | undefined;
       try {
         const errBody = await res.json();
         if (typeof errBody?.detail === 'string' && errBody.detail.trim())
           message = errBody.detail;
+        if (res.status === 409 && Number.isSafeInteger(errBody?.detail?.active_run_id) &&
+            errBody.detail.active_run_id > 0) {
+          activeRunId = errBody.detail.active_run_id;
+          message = 'You already have an active call. End it before dialing again.';
+        }
       } catch {
         // Keep generic message
       }
-      return NextResponse.json({ error: message }, { status });
+      return NextResponse.json({ error: message, activeRunId }, { status });
     }
 
     const payload = await res.json();
