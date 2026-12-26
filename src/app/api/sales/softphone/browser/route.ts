@@ -18,9 +18,20 @@ export async function POST(request: Request) {
     const { data, error } = await ctx.supabase.rpc('browser_call_context', {
       p_deal: dealId,
     });
+    if (error) {
+      const missingFunction = error.code === 'PGRST202' || error.code === '42883';
+      return NextResponse.json(
+        {
+          error: missingFunction
+            ? 'Browser calling database function unavailable. Ask the administrator to verify migration 086 and reload the Supabase schema cache.'
+            : 'Could not check lead eligibility. Ask the administrator to check database access.',
+        },
+        { status: 503 }
+      );
+    }
     if (
-      error ||
       !data ||
+      data.deal_id !== dealId.toLowerCase() ||
       data.account_id !== ctx.accountId ||
       data.user_id !== ctx.userId
     )
