@@ -1,5 +1,10 @@
 import { vi } from 'vitest';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return { ...actual, useState: vi.fn(actual.useState) };
+});
+import { useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { MyLeads, type Lead, type PersonalQueue } from './my-leads';
@@ -21,8 +26,8 @@ const item: Lead = {
   lead_temperature: 'hot',
   bucket: 0,
 };
-function render(queue: Lead[]) {
-  const data: PersonalQueue = {
+function queueData(queue: Lead[]): PersonalQueue {
+  return {
     open: 1,
     new: 1, overdue: 1, quoted: 1, approval: 0,
     target: { daily_followups: 8, daily_won_inr: 100000 }, won_today_inr: 50000,
@@ -37,9 +42,12 @@ function render(queue: Lead[]) {
     queue_total: queue.length,
     queue,
   };
+}
+
+function render(queue: Lead[]) {
   return renderToStaticMarkup(
     <MyLeads
-      data={data}
+      data={queueData(queue)}
       filter="due"
       busy={false}
       error={false}
@@ -55,6 +63,26 @@ function render(queue: Lead[]) {
   );
 }
 describe('employee lead queue', () => {
+  it.each([item, { ...item, follow_up_at: null }])(
+    'refreshes on call end without opening the manual outcome form',
+    (lead) => {
+      const refresh = vi.fn();
+      const action = vi.fn();
+      vi.mocked(useState)
+        .mockReturnValueOnce([{ id: lead.id, name: lead.company, phone: lead.phone }, vi.fn()])
+        .mockReturnValueOnce(['', vi.fn()]);
+      // Inspect the rendered CallPanel callback without making a real phone call.
+      const tree = MyLeads({
+        data: queueData([lead]), filter: 'due', busy: false, error: false,
+        offset: 0, pageSize: 25, version: 0, choose: vi.fn(), refresh,
+        edit: vi.fn(), action, page: vi.fn(),
+      });
+      const panel = tree.props.children[0];
+      panel.props.onCallEnded();
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(action).not.toHaveBeenCalled();
+    },
+  );
   it('shows the next action, context and manual phone controls', () => {
     const html = render([item]);
     for (const label of [

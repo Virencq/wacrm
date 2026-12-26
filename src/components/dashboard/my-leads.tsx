@@ -753,7 +753,6 @@ export function MyLeads({
         return haystack.includes(normalizedQuery);
       })
     : list;
-  const activeLead = dialTarget ? list.find((l) => l.id === dialTarget.id) ?? null : null;
   const nextCallableLead = dialTarget
     ? list.find((l) => l.id !== dialTarget.id && !l.phone_opted_out_at && !!leadCard(l).phone) ?? null
     : null;
@@ -772,11 +771,9 @@ export function MyLeads({
           key={dialTarget.id}
           {...dialTarget}
           close={() => setDialTarget(null)}
-          onCallEnded={
-            activeLead
-              ? () => action(activeLead, activeLead.follow_up_at ? 'complete' : 'reschedule')
-              : undefined
-          }
+          // AgentsOS saves the call asynchronously. Refresh only; the employee
+          // can choose Record outcome or Schedule follow-up when needed.
+          onCallEnded={refresh}
           nextLead={nextLeadTarget}
           onDialNext={nextLeadTarget ? () => setDialTarget(nextLeadTarget) : undefined}
         />
