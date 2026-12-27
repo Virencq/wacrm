@@ -71,6 +71,15 @@ type PhoneCapabilities = {
   registeredPhone: boolean;
 };
 
+const browserCallProgress: Record<string, number> = {
+  session_created: 0, connecting: 1, requested: 2, ringing: 3, answered: 4, connected: 5,
+};
+
+export function advancesBrowserCall(current: string, next: string): boolean {
+  return Object.hasOwn(browserCallProgress, next) &&
+    browserCallProgress[next] > (browserCallProgress[current] ?? -1);
+}
+
 function formatTimer(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -127,6 +136,8 @@ export function CallPanel({
   const endedFiredRef = useRef(false);
   const endObservedRef = useRef(false);
   const [ending, setEnding] = useState(false);
+  const browserProgressRef = useRef('');
+  const [statusWarning, setStatusWarning] = useState(false);
 
   function observeCallEnd(finalStatus: string) {
     endObservedRef.current = true;
@@ -236,6 +247,7 @@ export function CallPanel({
   useEffect(() => {
     if (runId === null || activeMode === null) return;
     let stopped = false;
+    let failures = 0;
     let timer: ReturnType<typeof setTimeout>;
     const started = Date.now();
     async function poll() {
@@ -244,8 +256,11 @@ export function CallPanel({
         if (!res.ok) throw new Error();
         const result = await res.json();
         if (stopped) return;
+        failures = 0;
+        setStatusWarning(false);
         const labels: Record<string, string> = {
-          requested: 'Request accepted · waiting for phone to ring',
+          session_created: 'Preparing call…',
+          requested: activeMode === 'browser' ? 'Dialing customer…' : 'Request accepted · waiting for phone to ring',
           ringing: 'Customer phone ringing…',
           answered: 'Answered · bridging audio…',
           connected: 'Connected',
@@ -258,7 +273,12 @@ export function CallPanel({
           expired: 'Call expired',
         };
         if (activeMode === 'browser' && result.transport_ended && !result.completed) observeCallEnd(result.status);
-        if (result.completed || (!endObservedRef.current && (activeMode !== 'browser' || !wsRef.current))) setStatus(
+        const advanced = activeMode === 'browser' && advancesBrowserCall(browserProgressRef.current, result.status);
+        if (advanced && !endObservedRef.current && !result.completed) {
+          browserProgressRef.current = result.status;
+          if (result.status === 'answered' || result.status === 'connected') setConnectedAt(prev => prev ?? Date.now());
+        }
+        if (result.completed || (!endObservedRef.current && (activeMode !== 'browser' || advanced || !wsRef.current))) setStatus(
           (activeMode === 'recovery' && !result.completed ? 'Previous call is still active. End it before dialing again.' : (labels[result.status] || 'Call status pending')) +
             (result.completed && result.hangup_cause === 'REMOTE_HANGUP' ? ' · Remote audio ended' :
               result.completed && ['USER_HANGUP', 'USER_CANCEL'].includes(result.hangup_cause) && employeeName ? ' · Ended by ' + employeeName : '') +
@@ -267,6 +287,7 @@ export function CallPanel({
               : '')
         );
         if (result.completed) {
+          setStatusWarning(false);
           cleanupBrowserMedia();
           setEnding(false);
           setUncertain(false);
@@ -276,7 +297,10 @@ export function CallPanel({
           return;
         }
       } catch {
-        if (!stopped && !endObservedRef.current && (activeMode !== 'browser' || !wsRef.current)) setStatus('Status unavailable · retrying');
+        if (!stopped && !endObservedRef.current) {
+          if (++failures >= 2) setStatusWarning(true);
+          if (activeMode !== 'browser' || !wsRef.current) setStatus('Status unavailable · retrying');
+        }
       }
       if (!stopped && Date.now() - started < 36 * 60 * 1000) timer = setTimeout(poll, endObservedRef.current ? 1000 : 3000);
       else if (!stopped) {
@@ -352,6 +376,8 @@ export function CallPanel({
     if (busy || runId !== null || uncertain || !caps?.browserAudio) return;
     endedFiredRef.current = false;
     endObservedRef.current = false;
+    browserProgressRef.current = '';
+    setStatusWarning(false);
     setEnding(false);
     setCallFinished(false);
     setBusy(true);
@@ -453,7 +479,12 @@ export function CallPanel({
               no_answer: 'Customer did not answer',
               failed: 'Call failed',
             };
-            setStatus(labels[msg.status] || 'Checking call status…');
+            if (!msg.completed && advancesBrowserCall(browserProgressRef.current, msg.status)) {
+              browserProgressRef.current = msg.status;
+              setStatus(labels[msg.status] || 'Checking call status…');
+            } else if (msg.status === 'uncertain' && !msg.completed) {
+              setStatus(labels.uncertain);
+            }
             if (msg.status === 'connected' || msg.status === 'answered') {
               setConnectedAt(prev => prev ?? Date.now());
             }
@@ -578,6 +609,7 @@ export function CallPanel({
       </div>
       {employeeName?.trim() && <p className="mt-1 text-xs text-muted-foreground">Calling as {employeeName}</p>}
       {status && <p role="status" className="mt-2 text-sm">{status}</p>}
+      {inCall && statusWarning && !ending && <p role="alert" className="text-xs text-muted-foreground">Call status connection unavailable · retrying automatically.</p>}
       {!minimized && (
         <div className="mt-3 space-y-3">
           {phoneMode === 'checking' && <p role="status" className="text-xs">Checking calling service…</p>}

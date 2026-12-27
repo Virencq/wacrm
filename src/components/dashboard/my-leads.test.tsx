@@ -7,7 +7,7 @@ vi.mock('react', async (importOriginal) => {
 import { useEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { CallPanel, MyLeads, type Lead, type PersonalQueue } from './my-leads';
+import { advancesBrowserCall, CallPanel, MyLeads, type Lead, type PersonalQueue } from './my-leads';
 const item: Lead = {
   id: '1',
   title: 'OT table',
@@ -186,5 +186,20 @@ describe('browser dialer', () => {
     expect(html).toContain('Call again');
     expect(html).toContain('Call next customer');
     expect(html).not.toContain('Hang up');
+  });
+});
+
+
+describe('browser status fallback', () => {
+  it('accepts a later authenticated status even with an open signaling socket', () => {
+    expect(advancesBrowserCall('requested', 'ringing')).toBe(true);
+    expect(advancesBrowserCall('requested', 'connected')).toBe(true);
+    expect(advancesBrowserCall('answered', 'connected')).toBe(true);
+  });
+  it('does not regress a connected call to an earlier database state', () => {
+    expect(advancesBrowserCall('connected', 'requested')).toBe(false);
+    expect(advancesBrowserCall('connected', 'answered')).toBe(false);
+    expect(advancesBrowserCall('ringing', 'ringing')).toBe(false);
+    expect(advancesBrowserCall('connected', 'unknown')).toBe(false);
   });
 });
