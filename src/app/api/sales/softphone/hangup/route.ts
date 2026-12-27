@@ -15,6 +15,9 @@ export async function POST(request: Request) {
       return NextResponse.json({error:'Invalid calling server'},{status:503});
     const res = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({account_id:ctx.accountId,user_id:ctx.userId,run_id:runId}),redirect:'error',signal:AbortSignal.timeout(10000),cache:'no-store'});
     if (!res.ok) return NextResponse.json({error:'Hangup not confirmed or provider call reference unavailable'},{status:res.status===404?404:res.status===409?409:502});
-    return NextResponse.json(await res.json(),{headers:{'Cache-Control':'no-store'}});
+    const body = await res.json().catch(() => null);
+    if (!body || typeof body !== 'object')
+      return NextResponse.json({error:'Calling server returned an invalid hangup response. Call end is unconfirmed.'},{status:502});
+    return NextResponse.json(body,{headers:{'Cache-Control':'no-store'}});
   } catch(err) { return toErrorResponse(err); }
 }
