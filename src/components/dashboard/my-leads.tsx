@@ -375,6 +375,10 @@ function CallPanel({
       const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
       await pc.setLocalDescription(offer);
 
+      // Open signaling while ICE candidates are gathered.
+      const ws = new WebSocket(session.wsUrl);
+      wsRef.current = ws;
+
       await new Promise<void>((resolve) => {
         if (pc.iceGatheringState === 'complete') { resolve(); return; }
         const timeout = setTimeout(resolve, 4000);
@@ -386,16 +390,15 @@ function CallPanel({
         };
       });
 
-      const ws = new WebSocket(session.wsUrl);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
+      const sendOffer = () => {
         ws.send(JSON.stringify({
           type: 'offer',
           sdp: pc.localDescription?.sdp || offer.sdp,
           token: session.sessionToken,
         }));
       };
+      if (ws.readyState === WebSocket.OPEN) sendOffer();
+      else ws.onopen = sendOffer;
 
       ws.onmessage = async (event) => {
         try {
