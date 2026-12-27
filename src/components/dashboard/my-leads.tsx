@@ -77,6 +77,15 @@ function formatTimer(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+async function readCallResponse(response: Response) {
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`Calling service returned an unexpected response (HTTP ${response.status}). Refresh and check the server.`);
+  }
+}
+
 function CallPanel({
   id,
   name,
@@ -291,7 +300,7 @@ function CallPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ runId }),
       });
-      const result = await response.json();
+      const result = await readCallResponse(response);
       if (!response.ok) throw new Error(result.error || 'Hangup not confirmed');
       if (result.completed || activeMode === 'browser') {
         cleanupBrowserMedia();
@@ -339,7 +348,7 @@ function CallPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dealId: id }),
       });
-      const session = await response.json();
+      const session = await readCallResponse(response);
       if (response.status === 409 && Number.isSafeInteger(session.activeRunId) && session.activeRunId > 0) {
         cleanupBrowserMedia();
         setRunId(session.activeRunId);
@@ -487,7 +496,7 @@ function CallPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dealId: id }),
       });
-      const result = await response.json();
+      const result = await readCallResponse(response);
       if (!response.ok) throw new Error(result.error || 'Call unavailable');
       if (!Number.isSafeInteger(result.runId)) {
         setUncertain(true);
