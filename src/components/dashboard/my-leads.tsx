@@ -222,7 +222,7 @@ function CallPanel({
   }, []);
 
   useEffect(() => {
-    if (runId === null || (activeMode !== 'sip' && activeMode !== 'recovery')) return;
+    if (runId === null || activeMode === null) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const started = Date.now();
@@ -234,6 +234,10 @@ function CallPanel({
         if (stopped) return;
         const labels: Record<string, string> = {
           requested: 'Request accepted · waiting for phone to ring',
+          ringing: 'Customer phone ringing…',
+          answered: 'Answered · bridging audio…',
+          connected: 'Connected',
+          connecting: 'Connecting audio…',
           employee_ringing: 'Employee phone ringing',
           employee_answered: 'Employee answered · customer dialing requested',
           completed: 'Call ended',
@@ -241,7 +245,7 @@ function CallPanel({
           failed: 'Call failed',
           expired: 'Call expired',
         };
-        setStatus(
+        if (activeMode !== 'browser' || result.completed || !wsRef.current) setStatus(
           (activeMode === 'recovery' && !result.completed ? 'Previous call is still active. End it before dialing again.' : (labels[result.status] || 'Call status pending')) +
             (result.completed && result.hangup_cause ? ' · ' + String(result.hangup_cause) : '') +
             (activeMode === 'sip' && !result.completed && result.status === 'requested' && Date.now() - started > 45000
@@ -249,13 +253,15 @@ function CallPanel({
               : '')
         );
         if (result.completed) {
+          cleanupBrowserMedia();
+          setUncertain(false);
           setRunId(null);
           setActiveMode(null);
           if (activeMode !== 'recovery') fireCallEndedOnce();
           return;
         }
       } catch {
-        if (!stopped) setStatus('Status unavailable');
+        if (!stopped && (activeMode !== 'browser' || !wsRef.current)) setStatus('Status unavailable · retrying');
       }
       if (!stopped && Date.now() - started < 36 * 60 * 1000) timer = setTimeout(poll, 3000);
       else if (!stopped) {
@@ -302,21 +308,21 @@ function CallPanel({
       });
       const result = await readCallResponse(response);
       if (!response.ok) throw new Error(result.error || 'Hangup not confirmed');
-      if (result.completed || activeMode === 'browser') {
+      if (result.completed) {
         cleanupBrowserMedia();
         setRunId(null);
         setActiveMode(null);
         setStatus(activeMode === 'recovery' ? 'Previous call ended. You can dial now.' : 'Call ended');
         if (activeMode !== 'recovery') fireCallEndedOnce();
       } else {
+        if (activeMode === 'browser') cleanupBrowserMedia();
+        setStatus('Hangup requested · waiting for confirmation…');
         toast.success('Hangup requested. Waiting for provider confirmation.');
       }
     } catch (error) {
       if (activeMode === 'browser') {
         cleanupBrowserMedia();
-        setRunId(null);
-        setActiveMode(null);
-        fireCallEndedOnce();
+        setStatus('Hangup unconfirmed · checking call status…');
       }
       toast.error(error instanceof Error ? error.message : 'Hangup not confirmed');
     } finally {
@@ -436,16 +442,14 @@ function CallPanel({
             }
             if (msg.completed) {
               cleanupBrowserMedia();
-              setRunId(null);
-              setActiveMode(null);
-              fireCallEndedOnce();
+              setStatus('Call ended · saving call details…');
+              // Keep the run ID until the authenticated status API confirms completion.
             }
           } else if (msg.type === 'error') {
             toast.error(String(msg.error || 'Calling error'));
             setStatus(String(msg.error || 'Calling error'));
             cleanupBrowserMedia();
-            setRunId(null);
-            setActiveMode(null);
+            // Poll the run until the backend confirms completion or allow hangup.
           }
         } catch {
           // ignore malformed control frame
@@ -460,10 +464,7 @@ function CallPanel({
       ws.onclose = () => {
         if (pcRef.current === pc) {
           cleanupBrowserMedia();
-          setRunId(null);
-          setActiveMode(null);
-          setStatus(prev => (prev && prev.startsWith('Call ended') ? prev : 'Call disconnected'));
-          fireCallEndedOnce();
+          setStatus('Audio disconnected · checking call status…');
         }
       };
     } catch (error) {
@@ -741,6 +742,17 @@ export function MyLeads({
 }) {
   const [dialTarget, setDialTarget] = useState<{ id: string; name: string; phone: string } | null>(null);
   const [query, setQuery] = useState('');
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const postCallTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => postCallTimers.current.forEach(clearTimeout), []);
+  function refreshAfterCall() {
+    refreshRef.current();
+    postCallTimers.current.forEach(clearTimeout);
+    // Recording, STT and CRM delivery finish asynchronously after hangup.
+    postCallTimers.current = [5000, 15000, 30000, 60000, 120000].map(delay =>
+      setTimeout(() => refreshRef.current(), delay));
+  }
   const list = data?.queue ?? [];
   const normalizedQuery = query.trim().toLowerCase();
   const visibleList = normalizedQuery
@@ -786,7 +798,7 @@ export function MyLeads({
           close={() => setDialTarget(null)}
           // AgentsOS saves the call asynchronously. Refresh only; the employee
           // can choose Record outcome or Schedule follow-up when needed.
-          onCallEnded={refresh}
+          onCallEnded={refreshAfterCall}
           nextLead={nextLeadTarget}
           onDialNext={nextLeadTarget ? () => setDialTarget(nextLeadTarget) : undefined}
         />
