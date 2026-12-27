@@ -13,11 +13,20 @@ export async function POST(request: Request) {
     const url = new URL('/api/v1/telephony/softphone/crm-cancel',origin);
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname)))
       return NextResponse.json({error:'Invalid calling server'},{status:503});
-    const res = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({account_id:ctx.accountId,user_id:ctx.userId,run_id:runId}),redirect:'error',signal:AbortSignal.timeout(10000),cache:'no-store'});
-    if (!res.ok) return NextResponse.json({error:'Hangup not confirmed or provider call reference unavailable'},{status:res.status===404?404:res.status===409?409:502});
+    const res = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({account_id:ctx.accountId,user_id:ctx.userId,run_id:runId}),redirect:'error',signal:AbortSignal.timeout(30000),cache:'no-store'});
+    if (!res.ok) {
+      console.warn('[softphone hangup] AgentsOS returned HTTP', res.status, 'run', runId);
+      return NextResponse.json({error:`AgentsOS hangup unconfirmed (HTTP ${res.status}). Check provider call status.`},{status:res.status===404?404:res.status===409?409:502});
+    }
     const body = await res.json().catch(() => null);
     if (!body || typeof body !== 'object')
       return NextResponse.json({error:'Calling server returned an invalid hangup response. Call end is unconfirmed.'},{status:502});
     return NextResponse.json(body,{headers:{'Cache-Control':'no-store'}});
-  } catch(err) { return toErrorResponse(err); }
+  } catch(err) {
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      console.warn('[softphone hangup] AgentsOS request timed out');
+      return NextResponse.json({error:'AgentsOS hangup request timed out. Call end is unconfirmed.'},{status:504});
+    }
+    return toErrorResponse(err);
+  }
 }
