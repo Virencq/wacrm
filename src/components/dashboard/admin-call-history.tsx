@@ -7,7 +7,7 @@ import { signedInRunLink } from '@/lib/sales/run-link';
 type Call = {
   id: string; provider: string; status: string; outcome: string | null;
   summary: string | null; transcript: string | null; duration: number;
-  time: string; link: string | null; assignedName: string | null;
+  time: string; link: string | null; assignedName: string | null; dialedByName: string | null;
   contact: { name: string | null; phone: string; company: string | null } | null;
 };
 type Page = { day: string; nextOffset: number | null; calls: Call[] };
@@ -65,7 +65,7 @@ export function AdminCallHistory() {
             </div>
             <p className="text-sm text-muted-foreground">
               {[call.contact?.phone, call.contact?.company, call.status.replaceAll('_', ' '),
-                call.duration + 's', call.assignedName ? 'Assigned to ' + call.assignedName : null].filter(Boolean).join(' · ')}
+                call.duration + 's', call.dialedByName ? 'Dialed by ' + call.dialedByName : call.assignedName ? 'Assigned to ' + call.assignedName : null].filter(Boolean).join(' · ')}
             </p>
             {call.summary && <p className="whitespace-pre-wrap break-words text-sm">{call.summary}</p>}
             {call.transcript

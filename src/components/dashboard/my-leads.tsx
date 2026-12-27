@@ -86,10 +86,11 @@ async function readCallResponse(response: Response) {
   }
 }
 
-function CallPanel({
+export function CallPanel({
   id,
   name,
   phone,
+  employeeName,
   close,
   onCallEnded,
   nextLead,
@@ -98,6 +99,7 @@ function CallPanel({
   id: string;
   name: string;
   phone: string;
+  employeeName?: string | null;
   close: () => void;
   onCallEnded?: () => void;
   nextLead?: { id: string; name: string; phone: string } | null;
@@ -123,6 +125,16 @@ function CallPanel({
   const streamRef = useRef<MediaStream | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const endedFiredRef = useRef(false);
+  const endObservedRef = useRef(false);
+  const [ending, setEnding] = useState(false);
+
+  function observeCallEnd(finalStatus: string) {
+    endObservedRef.current = true;
+    setEnding(true);
+    setUncertain(false);
+    cleanupBrowserMedia();
+    setStatus((finalStatus === 'no_answer' ? 'Customer did not answer' : finalStatus === 'failed' ? 'Call failed' : 'Call ended') + ' · saving call details…');
+  }
 
   function fireCallEndedOnce() {
     setCallFinished(true);
@@ -241,19 +253,22 @@ function CallPanel({
           employee_ringing: 'Employee phone ringing',
           employee_answered: 'Employee answered · customer dialing requested',
           completed: 'Call ended',
-          no_answer: 'Employee unanswered',
+          no_answer: activeMode === 'browser' ? 'Customer did not answer' : 'No answer',
           failed: 'Call failed',
           expired: 'Call expired',
         };
-        if (activeMode !== 'browser' || result.completed || !wsRef.current) setStatus(
+        if (activeMode === 'browser' && result.transport_ended && !result.completed) observeCallEnd(result.status);
+        if (result.completed || (!endObservedRef.current && (activeMode !== 'browser' || !wsRef.current))) setStatus(
           (activeMode === 'recovery' && !result.completed ? 'Previous call is still active. End it before dialing again.' : (labels[result.status] || 'Call status pending')) +
-            (result.completed && result.hangup_cause ? ' · ' + String(result.hangup_cause) : '') +
+            (result.completed && result.hangup_cause === 'REMOTE_HANGUP' ? ' · Remote audio ended' :
+              result.completed && ['USER_HANGUP', 'USER_CANCEL'].includes(result.hangup_cause) && employeeName ? ' · Ended by ' + employeeName : '') +
             (activeMode === 'sip' && !result.completed && result.status === 'requested' && Date.now() - started > 45000
               ? ' · No ringing confirmation. Check Plivo call logs and SIP registration.'
               : '')
         );
         if (result.completed) {
           cleanupBrowserMedia();
+          setEnding(false);
           setUncertain(false);
           setRunId(null);
           setActiveMode(null);
@@ -261,11 +276,12 @@ function CallPanel({
           return;
         }
       } catch {
-        if (!stopped && (activeMode !== 'browser' || !wsRef.current)) setStatus('Status unavailable · retrying');
+        if (!stopped && !endObservedRef.current && (activeMode !== 'browser' || !wsRef.current)) setStatus('Status unavailable · retrying');
       }
-      if (!stopped && Date.now() - started < 36 * 60 * 1000) timer = setTimeout(poll, 3000);
+      if (!stopped && Date.now() - started < 36 * 60 * 1000) timer = setTimeout(poll, endObservedRef.current ? 1000 : 3000);
       else if (!stopped) {
-        setStatus('Status tracking expired. Verify the call on your phone before dialing again.');
+        setStatus('Status tracking expired. Verify the call history before dialing again.');
+        setEnding(false);
         setUncertain(true);
         setRunId(null);
         setActiveMode(null);
@@ -295,7 +311,7 @@ function CallPanel({
   }
 
   async function hangup() {
-    if (busy || runId === null) return;
+    if (busy || runId === null || ending) return;
     setBusy(true);
     try {
       if (activeMode === 'browser' && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -310,21 +326,23 @@ function CallPanel({
       if (!response.ok) throw new Error(result.error || 'Hangup not confirmed');
       if (result.completed) {
         cleanupBrowserMedia();
+        setEnding(false);
+        setUncertain(false);
         setRunId(null);
         setActiveMode(null);
         setStatus(activeMode === 'recovery' ? 'Previous call ended. You can dial now.' : 'Call ended');
         if (activeMode !== 'recovery') fireCallEndedOnce();
-      } else {
+      } else if (!endObservedRef.current) {
         if (activeMode === 'browser') cleanupBrowserMedia();
         setStatus('Hangup requested · waiting for confirmation…');
         toast.success('Hangup requested. Waiting for provider confirmation.');
       }
     } catch (error) {
-      if (activeMode === 'browser') {
+      if (activeMode === 'browser' && !endObservedRef.current) {
         cleanupBrowserMedia();
         setStatus('Hangup unconfirmed · checking call status…');
       }
-      toast.error(error instanceof Error ? error.message : 'Hangup not confirmed');
+      if (!endObservedRef.current) toast.error(error instanceof Error ? error.message : 'Hangup not confirmed');
     } finally {
       setBusy(false);
     }
@@ -333,6 +351,8 @@ function CallPanel({
   async function callBrowser() {
     if (busy || runId !== null || uncertain || !caps?.browserAudio) return;
     endedFiredRef.current = false;
+    endObservedRef.current = false;
+    setEnding(false);
     setCallFinished(false);
     setBusy(true);
     setStatus('Requesting microphone…');
@@ -416,6 +436,7 @@ function CallPanel({
       else ws.onopen = sendOffer;
 
       ws.onmessage = async (event) => {
+        if (wsRef.current !== ws) return;
         try {
           const msg = JSON.parse(String(event.data));
           if (msg.type === 'answer' && typeof msg.sdp === 'string') {
@@ -432,8 +453,7 @@ function CallPanel({
               no_answer: 'Customer did not answer',
               failed: 'Call failed',
             };
-            const cause = msg.hangup_cause ? ' · ' + String(msg.hangup_cause) : '';
-            setStatus((labels[msg.status] || String(msg.status)) + (msg.completed ? cause : ''));
+            setStatus(labels[msg.status] || 'Checking call status…');
             if (msg.status === 'connected' || msg.status === 'answered') {
               setConnectedAt(prev => prev ?? Date.now());
             }
@@ -441,8 +461,7 @@ function CallPanel({
               setUncertain(true);
             }
             if (msg.completed) {
-              cleanupBrowserMedia();
-              setStatus('Call ended · saving call details…');
+              observeCallEnd(msg.status);
               // Keep the run ID until the authenticated status API confirms completion.
             }
           } else if (msg.type === 'error') {
@@ -457,6 +476,7 @@ function CallPanel({
       };
 
       ws.onerror = () => {
+        if (wsRef.current !== ws || endObservedRef.current) return;
         setStatus('Audio connection error');
         toast.error('Could not connect audio gateway.');
       };
@@ -489,6 +509,8 @@ function CallPanel({
   async function callSip() {
     if (busy || runId !== null || uncertain || !caps?.registeredPhone) return;
     endedFiredRef.current = false;
+    endObservedRef.current = false;
+    setEnding(false);
     setCallFinished(false);
     setBusy(true);
     try {
@@ -516,23 +538,23 @@ function CallPanel({
   }
 
   const inCall = runId !== null;
-  const isBrowserActive = inCall && activeMode === 'browser';
+  const isBrowserActive = inCall && activeMode === 'browser' && !ending;
 
   return (
     <section
-      aria-label="AgentsOS phone"
+      aria-label="Sales phone"
       className="fixed bottom-4 right-4 z-50 w-[calc(100%-2rem)] max-w-sm rounded-xl border bg-popover text-popover-foreground p-4 shadow-xl"
     >
       <audio ref={audioRef} autoPlay playsInline className="sr-only" />
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">AgentsOS Phone</h2>
+        <h2 className="font-semibold">Sales Phone</h2>
         <div className="flex items-center gap-1">
           {minimized && isBrowserActive && (
             <Button size="sm" variant={muted ? 'secondary' : 'outline'} aria-label={muted ? 'Unmute' : 'Mute'} onClick={toggleMute}>
               {muted ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
             </Button>
           )}
-          {minimized && inCall && (
+          {minimized && inCall && !ending && (
             <Button size="sm" variant="destructive" disabled={busy} onClick={() => void hangup()}>
               {activeMode === 'recovery' ? 'End previous call' : 'Hang up'}
             </Button>
@@ -554,18 +576,19 @@ function CallPanel({
           </span>
         )}
       </div>
+      {employeeName?.trim() && <p className="mt-1 text-xs text-muted-foreground">Calling as {employeeName}</p>}
       {status && <p role="status" className="mt-2 text-sm">{status}</p>}
       {!minimized && (
         <div className="mt-3 space-y-3">
           {phoneMode === 'checking' && <p role="status" className="text-xs">Checking calling service…</p>}
-          {phoneMode === 'browser' && (
+          {phoneMode === 'browser' && !callFinished && !ending && (
             <p className="text-xs text-muted-foreground">
-              Single-leg browser call via AgentsOS · Recorded &amp; transcribed automatically. Keep this tab open during the call.
+              Keep this tab open during the call. Recording and transcription are automatic.
             </p>
           )}
           {phoneMode === 'sip' && (
             <p className="text-xs text-muted-foreground">
-              Registered SIP phone mode (2 legs). Browser calling is not enabled on the server.
+              Browser calling is unavailable. Your registered phone is available.
             </p>
           )}
           {phoneMode === 'unavailable' && (
@@ -585,7 +608,7 @@ function CallPanel({
               onClick={() => void callBrowser()}
             >
               <Phone className="mr-2 size-4" />
-              {busy ? 'Starting…' : 'Call from browser (1-leg)'}
+              {busy ? 'Starting…' : callFinished ? 'Call again' : 'Call customer'}
             </Button>
           )}
 
@@ -599,6 +622,7 @@ function CallPanel({
             </Button>
           )}
 
+          {callFinished && !inCall && <p className="text-xs text-muted-foreground">Recording and transcription are processed automatically.</p>}
           {!inCall && callFinished && nextLead && onDialNext && (
             <Button
               className="w-full"
@@ -606,7 +630,7 @@ function CallPanel({
               onClick={onDialNext}
             >
               <Phone className="mr-2 size-4" />
-              Next due: {nextLead.name}
+              Call next customer: {nextLead.name}
             </Button>
           )}
 
@@ -633,7 +657,7 @@ function CallPanel({
             </div>
           )}
 
-          {inCall && (
+          {inCall && !ending && (
             <Button className="w-full" variant="destructive" disabled={busy} onClick={() => void hangup()}>
               {activeMode === 'recovery' ? 'End previous call' : 'Hang up'}
             </Button>
@@ -795,6 +819,7 @@ export function MyLeads({
         <CallPanel
           key={dialTarget.id}
           {...dialTarget}
+          employeeName={name}
           close={() => setDialTarget(null)}
           // AgentsOS saves the call asynchronously. Refresh only; the employee
           // can choose Record outcome or Schedule follow-up when needed.

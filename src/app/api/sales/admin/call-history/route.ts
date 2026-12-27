@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       .range(offset, offset + 50);
     if (error) return NextResponse.json({ error: 'Call history unavailable' }, { status: 503 });
     const rows = data ?? [];
-    const ids = [...new Set(rows.map(r => r.metadata?.assigned_to).filter((v): v is string =>
+    const ids = [...new Set(rows.flatMap(r => [r.metadata?.assigned_to, r.metadata?.dialed_by]).filter((v): v is string =>
       typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v)))];
     const profiles = ids.length ? await db.from('profiles').select('id,full_name')
       .eq('account_id', ctx.accountId).in('id', ids) : { data: [] };
@@ -37,6 +37,7 @@ export async function GET(request: Request) {
         summary: r.summary, transcript: r.transcript, duration: r.duration_seconds,
         time: r.started_at ?? r.created_at, link: r.agentsos_link,
         contact: r.contacts, assignedName: names.get(r.metadata?.assigned_to) ?? null,
+        dialedByName: names.get(r.metadata?.dialed_by) ?? null,
       })),
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {

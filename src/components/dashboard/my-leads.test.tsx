@@ -2,12 +2,12 @@ import { vi } from 'vitest';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>();
-  return { ...actual, useState: vi.fn(actual.useState) };
+  return { ...actual, useState: vi.fn(actual.useState), useRef: vi.fn(actual.useRef), useEffect: vi.fn(actual.useEffect) };
 });
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { MyLeads, type Lead, type PersonalQueue } from './my-leads';
+import { CallPanel, MyLeads, type Lead, type PersonalQueue } from './my-leads';
 const item: Lead = {
   id: '1',
   title: 'OT table',
@@ -71,6 +71,9 @@ describe('employee lead queue', () => {
       vi.mocked(useState)
         .mockReturnValueOnce([{ id: lead.id, name: lead.company, phone: lead.phone }, vi.fn()])
         .mockReturnValueOnce(['', vi.fn()]);
+      vi.useFakeTimers();
+      vi.mocked(useRef).mockReturnValueOnce({current: refresh}).mockReturnValueOnce({current: []});
+      vi.mocked(useEffect).mockImplementationOnce(() => {});
       // Inspect the rendered CallPanel callback without making a real phone call.
       const tree = MyLeads({
         data: queueData([lead]), filter: 'due', busy: false, error: false,
@@ -81,6 +84,10 @@ describe('employee lead queue', () => {
       panel.props.onCallEnded();
       expect(refresh).toHaveBeenCalledOnce();
       expect(action).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(5000);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      vi.clearAllTimers();
+      vi.useRealTimers();
     },
   );
   it('shows the next action, context and manual phone controls', () => {
@@ -148,4 +155,36 @@ describe('employee lead queue', () => {
   });
   it('offers a way back from an empty due queue', () =>
     expect(render([])).toContain('Show all leads'));
+});
+
+
+describe('browser dialer', () => {
+  const caps = {browserAudio: true, browserHangup: true, singleLegBrowser: true, registeredPhone: false};
+  function panel(run: number | null, ending: boolean, finished: boolean) {
+    const state = [false, run, run ? 'browser' : null, ending ? 'Call ended · saving call details…' : '', false, false, finished,
+      false, false, ending ? null : run ? Date.now() : null, 0, caps, 'browser', ending];
+    for (const value of state) vi.mocked(useState).mockReturnValueOnce([value, vi.fn()]);
+    return renderToStaticMarkup(<CallPanel id="1" name="Hospital" phone="12345" employeeName="Kamal" close={vi.fn()}
+      nextLead={{id:'2',name:'Next hospital',phone:'6789'}} onDialNext={vi.fn()} />);
+  }
+  it('uses simple sales language and the signed-in employee name', () => {
+    const html = panel(null, false, false);
+    expect(html).toContain('Sales Phone');
+    expect(html).toContain('Calling as Kamal');
+    expect(html).toContain('Call customer');
+    expect(html).not.toContain('1-leg');
+  });
+  it('hides hangup and new-call controls while ended audio is being finalized', () => {
+    const html = panel(42, true, false);
+    expect(html).toContain('saving call details');
+    expect(html).not.toContain('Hang up');
+    expect(html).not.toContain('Call customer');
+    expect(html).not.toContain('Keypad');
+  });
+  it('allows the next call after backend confirmation', () => {
+    const html = panel(null, false, true);
+    expect(html).toContain('Call again');
+    expect(html).toContain('Call next customer');
+    expect(html).not.toContain('Hang up');
+  });
 });

@@ -47,6 +47,13 @@ describe('AgentsOS sales event contract', () => {
       { stage: 'note', deal_title: 'Quotation' },
     ]) expect(validateSalesEvent({ ...base, ...patch }, account)).toBeNull();
   });
+  it('accepts a valid dialer identity on an explicit call and rejects malformed or unattributed identities', () => {
+    const id = '22222222-2222-2222-2222-222222222222';
+    const employee = '33333333-3333-3333-3333-333333333333';
+    expect(validateSalesEvent({...base, deal_id: id, dialed_by: employee}, account)).toMatchObject({dialed_by: employee});
+    expect(validateSalesEvent({...base, dialed_by: employee}, account)).toBeNull();
+    expect(validateSalesEvent({...base, deal_id: id, dialed_by: 'bad'}, account)).toBeNull();
+  });
   it('supports attempted calls without requiring a recording link', () => {
     expect(
       validateSalesEvent(
