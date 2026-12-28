@@ -14,7 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Checkbox } from '@/components/ui/checkbox';
+import { CONTACT_SELECTION_LIMIT, customerSelectionLabel, toggleCustomer, toggleCustomerPage, summarizeAssignments, type SelectedCustomer } from '@/lib/contacts/sales-selection';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -69,6 +69,18 @@ const PAGE_SIZE = 25;
 
 interface ContactWithTags extends Contact {
   tags?: Tag[];
+  salesAssignment?: string;
+}
+
+// Native checkbox sizing avoids the collapsed unchecked control on the Contacts table.
+function ContactCheckbox({ checked, mixed = false, disabled, label, onChange }: {
+  checked: boolean; mixed?: boolean; disabled?: boolean; label: string; onChange: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (ref.current) ref.current.indeterminate = mixed; }, [mixed]);
+  return <input ref={ref} type="checkbox" checked={checked} aria-label={label}
+    title={label} disabled={disabled} onChange={onChange}
+    className="block size-5 shrink-0 appearance-auto cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary" />;
 }
 
 export default function ContactsPage() {
@@ -101,12 +113,24 @@ export default function ContactsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Contact | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Bulk selection (page-scoped — only the loaded rows are selectable)
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Selection is scoped to the signed-in account and survives paging/search.
+  const [selection, setSelection] = useState<{ account: string | null; items: Map<string, SelectedCustomer> }>({ account: null, items: new Map() });
+  const selected = selection.account === accountId ? selection.items : new Map<string, SelectedCustomer>();
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
-  const [assignmentCustomers, setAssignmentCustomers] = useState<{ id: string; name: string }[] | null>(null);
-  function openAssignment(rows: ContactWithTags[]) {
-    setAssignmentCustomers(rows.map(c => ({ id: c.id, name: [c.company || c.name, c.phone].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ') || 'Customer' })));
+  const [bulkDeleteIds, setBulkDeleteIds] = useState<string[]>([]);
+  const [assignmentCustomers, setAssignmentCustomers] = useState<SelectedCustomer[] | null>(null);
+  function updateSelection(update: (items: Map<string, SelectedCustomer>) => Map<string, SelectedCustomer>) {
+    setSelection(prev => ({ account: accountId, items: update(prev.account === accountId ? prev.items : new Map()) }));
+  }
+  function removeSelected(ids: string[]) {
+    updateSelection(prev => {
+      const next = new Map(prev);
+      ids.forEach(id => next.delete(id));
+      return next;
+    });
+  }
+  function openAssignment(rows: SelectedCustomer[]) {
+    if (canAssign && rows.length > 0 && rows.length <= CONTACT_SELECTION_LIMIT) setAssignmentCustomers(rows);
   }
 
   // All tags for display
@@ -136,11 +160,6 @@ export default function ContactsPage() {
   const fetchContacts = useCallback(async () => {
     const seq = ++fetchSeq.current;
     setLoading(true);
-    // The visible rows are about to change — drop any selection that
-    // referred to the old page/search results so the bulk bar can't
-    // act on rows the user can no longer see.
-    setSelected(new Set());
-
     const from = page * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
     const term = search.trim();
@@ -226,7 +245,21 @@ export default function ContactsPage() {
       tagsByContact[ct.contact_id].push(ct.tag_id);
     });
 
+    let assignments: Record<string, string> | null = null;
+    if (canAssign && accountId) {
+      const deals = await supabase.from('deals').select('contact_id,assigned_to', { count: 'exact' })
+        .eq('account_id', accountId).eq('status', 'open').in('contact_id', contactIds);
+      if (seq !== fetchSeq.current) return;
+      if (!deals.error && deals.data && deals.count === deals.data.length) {
+        const employeeIds = [...new Set(deals.data.map(d => d.assigned_to as string | null).filter((id): id is string => !!id))];
+        const employees = employeeIds.length ? await supabase.from('profiles').select('id,full_name')
+          .eq('account_id', accountId).in('id', employeeIds) : { data: [], error: null };
+        if (seq !== fetchSeq.current) return;
+        if (!employees.error) assignments = summarizeAssignments(deals.data, employees.data ?? []);
+      }
+    }
     const enriched: ContactWithTags[] = contactRows.map((c) => ({
+      salesAssignment: canAssign ? (assignments ? assignments[c.id] ?? 'No open lead' : 'Unavailable') : undefined,
       ...c,
       tags: (tagsByContact[c.id] ?? [])
         .map((tid) => tagsMap[tid])
@@ -235,7 +268,7 @@ export default function ContactsPage() {
 
     setContacts(enriched);
     setLoading(false);
-  }, [supabase, page, search, selectedTagIds, tagsMap, t]);
+  }, [supabase, page, search, selectedTagIds, tagsMap, t, accountId, canAssign]);
 
   // Load-once-on-mount-ish data fetches. Each setter inside runs
   // inside an async promise completion (Supabase await), not
@@ -290,6 +323,7 @@ export default function ContactsPage() {
       toast.error(t('toastFailedDelete'));
     } else {
       toast.success(t('toastDeleted'));
+      removeSelected([deleteTarget.id]);
       fetchContacts();
     }
 
@@ -298,43 +332,43 @@ export default function ContactsPage() {
     setDeleteTarget(null);
   }
 
-  const allOnPageSelected =
-    contacts.length > 0 && contacts.every((c) => selected.has(c.id));
-  const someOnPageSelected = contacts.some((c) => selected.has(c.id));
+  const visibleCustomers = contacts.filter(c => c.account_id === accountId).map(customerSelectionLabel);
+  const selectedOnPage = visibleCustomers.filter(c => selected.has(c.id));
+  const allOnPageSelected = visibleCustomers.length > 0 && selectedOnPage.length === visibleCustomers.length;
+  const someOnPageSelected = selectedOnPage.length > 0;
+  const offPageCount = selected.size - selectedOnPage.length;
+  const pageFits = selected.size + visibleCustomers.length - selectedOnPage.length <= CONTACT_SELECTION_LIMIT;
 
   function toggleSelectAll() {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (allOnPageSelected) {
-        contacts.forEach((c) => next.delete(c.id));
-      } else {
-        contacts.forEach((c) => next.add(c.id));
-      }
-      return next;
-    });
+    if (loading || !accountId) return;
+    if (!allOnPageSelected && !pageFits) {
+      toast.info('Select up to 25 customers at a time.');
+      return;
+    }
+    updateSelection(prev => toggleCustomerPage(prev, visibleCustomers));
   }
 
-  function toggleSelect(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  function toggleSelect(contact: ContactWithTags) {
+    if (loading || contact.account_id !== accountId) return;
+    if (!selected.has(contact.id) && selected.size >= CONTACT_SELECTION_LIMIT) {
+      toast.info('Select up to 25 customers at a time.');
+      return;
+    }
+    updateSelection(prev => toggleCustomer(prev, customerSelectionLabel(contact)));
   }
 
   async function handleBulkDelete() {
-    const ids = [...selected];
-    if (ids.length === 0) return;
+    const ids = bulkDeleteIds;
+    if (ids.length === 0 || !accountId) return;
     setDeleting(true);
 
-    const { error } = await supabase.from('contacts').delete().in('id', ids);
+    const { error } = await supabase.from('contacts').delete().eq('account_id', accountId).in('id', ids);
 
     if (error) {
       toast.error(t('toastBulkFailedDelete'));
     } else {
       toast.success(t('toastBulkDeleted', { count: ids.length }));
-      setSelected(new Set());
+      removeSelected(ids);
       fetchContacts();
     }
 
@@ -526,37 +560,41 @@ export default function ContactsPage() {
         )}
       </div>
 
-      {/* Bulk action bar */}
-      {selected.size > 0 && (
-        <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-muted/40 px-4 py-2">
-          <p className="text-sm text-foreground">
-            {t('selectedCount', { count: selected.size })}
-          </p>
-          <div className="flex items-center gap-2">
+      {/* Assignment controls remain visible even before the first selection. */}
+      {(canAssign || selected.size > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3">
+          <div className="text-sm text-foreground">
+            <strong>{selected.size} / {CONTACT_SELECTION_LIMIT} selected</strong>
+            {offPageCount > 0 && <span className="ml-2 text-xs text-muted-foreground">({offPageCount} from other pages)</span>}
+            {selected.size === 0 && <span className="ml-2 text-muted-foreground">Select customers using the checkboxes.</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setSelected(new Set())}
+              disabled={selected.size === 0}
+              onClick={() => updateSelection(() => new Map())}
               className="text-muted-foreground hover:text-foreground"
             >
               {t('clearSelection')}
             </Button>
             {canAssign && (
-              <Button size="sm" onClick={() => openAssignment(contacts.filter(c => selected.has(c.id)))}>
+              <Button size="sm" disabled={selected.size === 0 || loading} onClick={() => openAssignment([...selected.values()])}>
                 <Users className="size-4" />
                 Assign to salesperson
               </Button>
             )}
-            <GatedButton
+            {selectedOnPage.length > 0 && <GatedButton
               variant="destructive"
               size="sm"
+              disabled={loading}
               canAct={canEditSettings}
               gateReason={tGate('reasons.deleteContacts')}
-              onClick={() => setBulkDeleteOpen(true)}
+              onClick={() => { setBulkDeleteIds(selectedOnPage.map(c => c.id)); setBulkDeleteOpen(true); }}
             >
               <Trash2 className="size-4" />
-              {t('deleteSelected')}
-            </GatedButton>
+              Delete on this page ({selectedOnPage.length})
+            </GatedButton>}
           </div>
         </div>
       )}
@@ -566,17 +604,14 @@ export default function ContactsPage() {
         <Table>
           <TableHeader>
             <TableRow className="border-border hover:bg-transparent">
-              <TableHead className="w-10">
-                <Checkbox
-                  checked={allOnPageSelected}
-                  indeterminate={!allOnPageSelected && someOnPageSelected}
-                  onCheckedChange={toggleSelectAll}
-                  disabled={contacts.length === 0}
-                  aria-label={t('selectAllOnPage')}
-                />
+              <TableHead className="sticky left-0 z-10 w-14 min-w-14 bg-background pl-4">
+                <ContactCheckbox checked={allOnPageSelected} mixed={!allOnPageSelected && someOnPageSelected}
+                  onChange={toggleSelectAll} disabled={loading || visibleCustomers.length === 0}
+                  label={t('selectAllOnPage')} />
               </TableHead>
               <TableHead className="text-muted-foreground">{t('tableColumns.name')}</TableHead>
               <TableHead className="text-muted-foreground">{t('tableColumns.phone')}</TableHead>
+              {canAssign && <TableHead className="text-muted-foreground">Salesperson</TableHead>}
               <TableHead className="text-muted-foreground hidden md:table-cell">{t('tableColumns.email')}</TableHead>
               <TableHead className="text-muted-foreground hidden lg:table-cell">{t('tableColumns.company')}</TableHead>
               <TableHead className="text-muted-foreground hidden md:table-cell">{t('tableColumns.tags')}</TableHead>
@@ -587,7 +622,7 @@ export default function ContactsPage() {
           <TableBody>
             {loading ? (
               <TableRow className="border-border">
-                <TableCell colSpan={8} className="text-center py-12">
+                <TableCell colSpan={canAssign ? 9 : 8} className="text-center py-12">
                   <div className="flex flex-col items-center gap-2">
                     <Loader2 className="size-6 animate-spin text-primary" />
                     <p className="text-sm text-muted-foreground">{t('loading')}</p>
@@ -596,7 +631,7 @@ export default function ContactsPage() {
               </TableRow>
             ) : contacts.length === 0 ? (
               <TableRow className="border-border">
-                <TableCell colSpan={8} className="text-center py-12">
+                <TableCell colSpan={canAssign ? 9 : 8} className="text-center py-12">
                   <div className="flex flex-col items-center gap-2">
                     <Users className="size-8 text-muted-foreground" />
                     <p className="text-sm text-muted-foreground">
@@ -624,15 +659,13 @@ export default function ContactsPage() {
               contacts.map((contact) => (
                 <TableRow
                   key={contact.id}
-                  className="border-border hover:bg-muted/50 cursor-pointer"
+                  className={selected.has(contact.id) ? 'border-border bg-primary/10 hover:bg-primary/15 cursor-pointer' : 'border-border hover:bg-muted/50 cursor-pointer'}
+                  data-state={selected.has(contact.id) ? 'selected' : undefined}
                   onClick={() => openDetail(contact.id)}
                 >
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    <Checkbox
-                      checked={selected.has(contact.id)}
-                      onCheckedChange={() => toggleSelect(contact.id)}
-                      aria-label={t('selectContact', { name: contact.name || contact.phone })}
-                    />
+                  <TableCell className={selected.has(contact.id) ? 'sticky left-0 z-10 bg-muted pl-4' : 'sticky left-0 z-10 bg-background pl-4'} onClick={(e) => e.stopPropagation()}>
+                    <ContactCheckbox checked={selected.has(contact.id)} onChange={() => toggleSelect(contact)}
+                      disabled={!accountId || contact.account_id !== accountId} label={t('selectContact', { name: contact.name || contact.phone })} />
                   </TableCell>
                   <TableCell className="text-foreground font-medium">
                     {contact.name || <span className="text-muted-foreground italic">{t('unnamed')}</span>}
@@ -640,6 +673,9 @@ export default function ContactsPage() {
                   <TableCell className="text-muted-foreground font-mono text-xs">
                     {contact.phone}
                   </TableCell>
+                  {canAssign && <TableCell className="max-w-44 truncate text-sm" title={contact.salesAssignment}>
+                    <span className={contact.salesAssignment === 'No open lead' || contact.salesAssignment === 'Unassigned' || contact.salesAssignment === 'Unavailable' ? 'text-muted-foreground' : 'font-medium text-foreground'}>{contact.salesAssignment ?? 'Unavailable'}</span>
+                  </TableCell>}
                   <TableCell className="text-muted-foreground hidden md:table-cell text-sm">
                     {contact.email || <span className="text-muted-foreground">-</span>}
                   </TableCell>
@@ -707,7 +743,7 @@ export default function ContactsPage() {
                           {t('editAction')}
                         </DropdownMenuItem>
                         {canAssign && (
-                          <DropdownMenuItem onClick={e => { e.stopPropagation(); openAssignment([contact]); }}>
+                          <DropdownMenuItem onClick={e => { e.stopPropagation(); openAssignment([customerSelectionLabel(contact)]); }}>
                             <Users className="size-4" />
                             Assign to salesperson
                           </DropdownMenuItem>
@@ -774,7 +810,7 @@ export default function ContactsPage() {
       {canAssign && accountId && assignmentCustomers && (
         <AssignSalesDialog customers={assignmentCustomers} accountId={accountId}
           onClose={() => setAssignmentCustomers(null)}
-          onAssigned={() => setSelected(new Set())} />
+          onAssigned={ids => { removeSelected(ids); void fetchContacts(); }} />
       )}
 
       {/* Contact Form Dialog */}
@@ -853,7 +889,7 @@ export default function ContactsPage() {
               {t('deleteBulkTitle')}
             </DialogTitle>
             <DialogDescription className="text-muted-foreground">
-              {t('deleteBulkDesc', { count: selected.size })}
+              {t('deleteBulkDesc', { count: bulkDeleteIds.length })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="bg-popover border-border">
