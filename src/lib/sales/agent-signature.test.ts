@@ -7,7 +7,7 @@ describe("agent signature", () => {
     expect(agentSignature(signed, "Kamal Kumar", "Example Company")).toBe(signed);
   });
   it("uses a neutral fallback when the account has no name", () => {
-    expect(agentSignature("Hello", "Alex")).toBe("Hello\n\nRegards,\nAlex\nSales Sales Team");
+    expect(agentSignature("Hello", "Alex")).toBe("Hello\n\nRegards,\nAlex\nSales Team");
   });
   it("leaves text unchanged without a profile name", () => {
     expect(agentSignature("Hello", null)).toBe("Hello");
