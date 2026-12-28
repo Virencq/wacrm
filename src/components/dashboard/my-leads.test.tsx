@@ -44,7 +44,7 @@ function queueData(queue: Lead[]): PersonalQueue {
   };
 }
 
-function render(queue: Lead[]) {
+function render(queue: Lead[], query = '') {
   return renderToStaticMarkup(
     <MyLeads
       data={queueData(queue)}
@@ -54,6 +54,8 @@ function render(queue: Lead[]) {
       offset={0}
       pageSize={25}
       version={0}
+      query={query}
+      onSearch={vi.fn()}
       choose={vi.fn()}
       refresh={vi.fn()}
       edit={vi.fn()}
@@ -69,8 +71,7 @@ describe('employee lead queue', () => {
       const refresh = vi.fn();
       const action = vi.fn();
       vi.mocked(useState)
-        .mockReturnValueOnce([{ id: lead.id, name: lead.company, phone: lead.phone }, vi.fn()])
-        .mockReturnValueOnce(['', vi.fn()]);
+        .mockReturnValueOnce([{ id: lead.id, name: lead.company, phone: lead.phone }, vi.fn()]);
       vi.useFakeTimers();
       vi.mocked(useRef).mockReturnValueOnce({current: refresh}).mockReturnValueOnce({current: []});
       vi.mocked(useEffect).mockImplementationOnce(() => {});
@@ -78,7 +79,7 @@ describe('employee lead queue', () => {
       const tree = MyLeads({
         data: queueData([lead]), filter: 'due', busy: false, error: false,
         offset: 0, pageSize: 25, version: 0, choose: vi.fn(), refresh,
-        edit: vi.fn(), action, page: vi.fn(),
+        edit: vi.fn(), action, page: vi.fn(), query: '', onSearch: vi.fn(),
       });
       const panel = tree.props.children[0];
       panel.props.onCallEnded();
@@ -152,6 +153,18 @@ describe('employee lead queue', () => {
     expect(html).toContain('Company &amp; City to confirm');
     expect(html).toContain('/api/agentos/media?deal=1&amp;artifact=recording');
     expect(html).toContain('/api/agentos/media?deal=1&amp;artifact=transcript');
+  });
+  it('displays server-matched leads even when the query is formatted differently', () => {
+    const html = render([item], '1234-5678');
+    expect(html).toContain('1 matching lead');
+    expect(html).toContain('12345678');
+    expect(html).not.toContain('No leads on this page');
+  });
+  it('reports no matching assigned leads rather than only the current page', () => {
+    const html = render([], 'neway');
+    expect(html).toContain('0 matching leads');
+    expect(html).toContain('No assigned leads match');
+    expect(html).toContain('Clear search');
   });
   it('offers a way back from an empty due queue', () =>
     expect(render([])).toContain('Show all leads'));
