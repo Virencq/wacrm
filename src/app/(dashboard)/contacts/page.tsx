@@ -66,7 +66,8 @@ import {
 } from '@/lib/contacts/search-filter';
 import { pageAfterRangeError, pageAfterShrink } from '@/lib/contacts/page-bounds';
 
-const PAGE_SIZE = 25;
+const PAGE_SIZES = [25, 50, 100] as const;
+type ContactPageSize = (typeof PAGE_SIZES)[number];
 
 interface ContactWithTags extends Contact {
   tags?: Tag[];
@@ -98,6 +99,7 @@ export default function ContactsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState<ContactPageSize>(25);
   const [totalCount, setTotalCount] = useState(0);
   // Tag filter — contacts shown must have ANY of these tags (OR).
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
@@ -161,8 +163,8 @@ export default function ContactsPage() {
   const fetchContacts = useCallback(async () => {
     const seq = ++fetchSeq.current;
     setLoading(true);
-    const from = page * PAGE_SIZE;
-    const to = from + PAGE_SIZE - 1;
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
     const term = search.trim();
 
     let contactRows: Contact[];
@@ -177,7 +179,7 @@ export default function ContactsPage() {
       const { data, error } = await supabase.rpc('filter_contacts_by_tags', {
         p_tag_ids: selectedTagIds,
         p_search: contactSearchPattern(term),
-        p_limit: PAGE_SIZE,
+        p_limit: pageSize,
         p_offset: from,
       });
       if (seq !== fetchSeq.current) return; // superseded by a newer fetch
@@ -195,6 +197,7 @@ export default function ContactsPage() {
         .from('contacts')
         .select('*', { count: 'exact' })
         .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
         .range(from, to);
 
       const searchFilter = contactSearchFilter(term, { includeEmail: true });
@@ -203,7 +206,7 @@ export default function ContactsPage() {
       const { data, count: exactCount, error } = await query;
       if (seq !== fetchSeq.current) return; // superseded by a newer fetch
       const pageInRange = error
-        ? pageAfterRangeError(page, PAGE_SIZE, error)
+        ? pageAfterRangeError(page, pageSize, error)
         : null;
       if (pageInRange !== null && pageInRange !== page) {
         setPage(pageInRange);
@@ -220,7 +223,7 @@ export default function ContactsPage() {
 
     setTotalCount(count);
 
-    const boundedPage = pageAfterShrink(page, count, PAGE_SIZE, countIsExact);
+    const boundedPage = pageAfterShrink(page, count, pageSize, countIsExact);
     if (contactRows.length === 0 && boundedPage !== page) {
       setPage(boundedPage);
       return;
@@ -269,7 +272,7 @@ export default function ContactsPage() {
 
     setContacts(enriched);
     setLoading(false);
-  }, [supabase, page, search, selectedTagIds, tagsMap, t, accountId, canAssign]);
+  }, [supabase, page, pageSize, search, selectedTagIds, tagsMap, t, accountId, canAssign]);
 
   // Load-once-on-mount-ish data fetches. Each setter inside runs
   // inside an async promise completion (Supabase await), not
@@ -377,7 +380,7 @@ export default function ContactsPage() {
     setBulkDeleteOpen(false);
   }
 
-  const totalPages = Math.ceil(totalCount / PAGE_SIZE);
+  const totalPages = Math.ceil(totalCount / pageSize);
   const hasNext = page < totalPages - 1;
   const hasPrev = page > 0;
 
@@ -461,6 +464,21 @@ export default function ContactsPage() {
               placeholder={t('searchPlaceholder')}
               className="pl-8 bg-card border-border text-foreground placeholder:text-muted-foreground"
             />
+          </div>
+
+          <div className="flex items-center gap-2 sm:ml-auto sm:order-last shrink-0">
+            <label htmlFor="contacts-page-size" className="text-sm text-muted-foreground">Contacts per page</label>
+            <select id="contacts-page-size" value={pageSize}
+              onChange={e => {
+                const size = Number(e.target.value);
+                if (size === 25 || size === 50 || size === 100) {
+                  setPageSize(size);
+                  setPage(0);
+                }
+              }}
+              className="h-9 rounded-md border border-border bg-card px-3 text-sm text-foreground">
+              {PAGE_SIZES.map(size => <option key={size} value={size}>{size}</option>)}
+            </select>
           </div>
 
           <Popover>
@@ -568,6 +586,7 @@ export default function ContactsPage() {
             <strong>{selected.size} / {CONTACT_SELECTION_LIMIT} selected</strong>
             {offPageCount > 0 && <span className="ml-2 text-xs text-muted-foreground">({offPageCount} from other pages)</span>}
             {selected.size === 0 && <span className="ml-2 text-muted-foreground">Select customers using the checkboxes.</span>}
+            {!allOnPageSelected && !pageFits && <p className="mt-1 text-xs text-muted-foreground">Select individual contacts, up to 25 per assignment, or clear the selection and display 25 per page to select all.</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -607,7 +626,7 @@ export default function ContactsPage() {
             <TableRow className="border-border hover:bg-transparent">
               <TableHead className="sticky left-0 z-10 w-14 min-w-14 bg-background pl-4">
                 <ContactCheckbox checked={allOnPageSelected} mixed={!allOnPageSelected && someOnPageSelected}
-                  onChange={toggleSelectAll} disabled={loading || visibleCustomers.length === 0}
+                  onChange={toggleSelectAll} disabled={loading || visibleCustomers.length === 0 || (!allOnPageSelected && !pageFits)}
                   label={t('selectAllOnPage')} />
               </TableHead>
               <TableHead className="text-muted-foreground">{t('tableColumns.name')}</TableHead>
@@ -777,8 +796,8 @@ export default function ContactsPage() {
         <div className="flex items-center justify-between">
           <p className="text-xs text-muted-foreground">
             {t('showingPagination', {
-              start: page * PAGE_SIZE + 1,
-              end: Math.min((page + 1) * PAGE_SIZE, totalCount),
+              start: page * pageSize + 1,
+              end: Math.min((page + 1) * pageSize, totalCount),
               total: totalCount
             })}
           </p>
@@ -786,7 +805,7 @@ export default function ContactsPage() {
             <Button
               variant="outline"
               size="icon-sm"
-              disabled={!hasPrev}
+              disabled={loading || !hasPrev}
               onClick={() => setPage((p) => p - 1)}
               className="border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
             >
@@ -798,7 +817,7 @@ export default function ContactsPage() {
             <Button
               variant="outline"
               size="icon-sm"
-              disabled={!hasNext}
+              disabled={loading || !hasNext}
               onClick={() => setPage((p) => p + 1)}
               className="border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
             >
