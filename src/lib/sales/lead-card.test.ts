@@ -70,3 +70,18 @@ describe('guided next actions and missing identity', () => {
     expect(leadCard({...base,enquiry_notes:'Do not send a quotation.',bucket:0}).nextAction).not.toContain('prepare quotation');
   });
 });
+
+describe('owner-assigned customers', () => {
+  it('shows owner instructions without inventing a customer enquiry', () => {
+    const card = leadCard({...base, title: 'Sunrise Hospital', enquiry_notes: 'Owner instruction: Call and introduce OT lights.', bucket: 0});
+    expect(card.ownerInstruction).toBe('Call and introduce OT lights.');
+    expect(card.preview).toBe('');
+    expect(card.useEnquiryHeadline).toBe(false);
+  });
+  it('preserves customer enquiry and uses the most recent owner instruction', () => {
+    const card = leadCard({...base, enquiry_notes: 'Customer needs an OT table.\n\nOwner instruction: Call today.\n\nOwner instruction: Confirm delivery date.'});
+    expect(card.preview).toBe('Customer needs an OT table.');
+    expect(card.ownerInstruction).toBe('Confirm delivery date.');
+    expect(card.fullNotes).toContain('Call today.');
+  });
+});
