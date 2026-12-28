@@ -777,6 +777,8 @@ export function MyLeads({
   name,
   pageSize,
   version,
+  query,
+  onSearch,
   heading = "Today's work",
 }: {
   data: PersonalQueue | null;
@@ -792,10 +794,11 @@ export function MyLeads({
   name?: string | null;
   pageSize: number;
   version: number;
+  query: string;
+  onSearch: (query: string) => void;
   heading?: string;
 }) {
   const [dialTarget, setDialTarget] = useState<{ id: string; name: string; phone: string } | null>(null);
-  const [query, setQuery] = useState('');
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   const postCallTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -809,29 +812,8 @@ export function MyLeads({
   }
   const list = data?.queue ?? [];
   const normalizedQuery = query.trim().toLowerCase();
-  const visibleList = normalizedQuery
-    ? list.filter((item) => {
-        const ctx = item.customer_context;
-        const haystack = [
-          item.title,
-          item.contact_name,
-          item.company,
-          item.phone_opted_out_at ? '' : item.phone,
-          ctx?.customer_name,
-          ctx?.contact_name,
-          ctx?.city,
-          ctx?.state,
-          item.stage,
-          item.enquiry_notes,
-          item.last_note,
-          item.latest_call?.summary,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return haystack.includes(normalizedQuery);
-      })
-    : list;
+  // The server searches the complete authorized queue before taking a page.
+  const visibleList = list;
   const nextCallableLead = dialTarget
     ? list.find((l) => l.id !== dialTarget.id && !l.phone_opted_out_at && !!leadCard(l).phone) ?? null
     : null;
@@ -860,7 +842,7 @@ export function MyLeads({
       )}
       <h2 className="sr-only">{heading}{name ? ' · ' + name : ''}</h2>
       {(error || !data) && <Button variant="outline" size="sm" onClick={refresh} disabled={busy}>Refresh</Button>}
-      {error ? (
+      {error && !data ? (
         <p role="alert">
           Your leads could not load. Refresh or contact your administrator.
         </p>
@@ -911,9 +893,10 @@ export function MyLeads({
               <Search aria-hidden className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
               <input
                 type="search"
-                aria-label="Search leads on this page"
+                aria-label="Search assigned leads"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => onSearch(e.target.value)}
+                maxLength={200}
                 placeholder="Search name, company, phone…"
                 className="w-56 max-w-full rounded-md border bg-background py-2 pr-8 pl-8 text-sm focus-visible:ring-2"
               />
@@ -921,7 +904,7 @@ export function MyLeads({
                 <button
                   type="button"
                   aria-label="Clear search"
-                  onClick={() => setQuery('')}
+                  onClick={() => onSearch('')}
                   className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2"
                 >
                   <X className="size-3.5" />
@@ -946,7 +929,7 @@ export function MyLeads({
             </div>
           </div>
           <div className="text-muted-foreground flex flex-wrap justify-between gap-2 text-xs">
-            <span>Due first · Scheduled callbacks in time order · IST</span>
+            <span>{normalizedQuery && !busy && !error ? `${data.queue_total} matching lead${data.queue_total === 1 ? '' : 's'} · ${filter === 'all' ? 'All assigned leads' : tabs[filter]}` : 'Due first · Scheduled callbacks in time order · IST'}</span>
             <details>
               <summary className="cursor-pointer">Lead rating guide</summary>
               <p className="mt-2 max-w-xs leading-5">Hot — ready for a quote or decision. Warm — interested, still comparing. Cold — no current plan. Leave new enquiries unrated until you know.</p>
@@ -954,11 +937,13 @@ export function MyLeads({
           </div>
           {busy ? (
             <p role="status">Updating leads…</p>
+          ) : error ? (
+            <p role="alert">{normalizedQuery ? 'Search unavailable. Apply migration 094 or clear the search and refresh.' : 'Your leads could not load. Refresh or contact your administrator.'}</p>
           ) : visibleList.length === 0 ? (
             <div className="bg-muted/40 rounded-xl p-6 text-center">
               <p>
                 {normalizedQuery
-                  ? `No leads on this page match “${query.trim()}”.`
+                  ? `No assigned leads match “${query.trim()}” in ${filter === 'all' ? 'All leads' : tabs[filter]}.`
                   : !data.open
                     ? 'No open leads assigned to you.'
                     : filter === 'due'
@@ -966,7 +951,7 @@ export function MyLeads({
                       : 'No leads in this view.'}
               </p>
               {normalizedQuery ? (
-                <Button variant="link" onClick={() => setQuery('')}>
+                <Button variant="link" onClick={() => onSearch('')}>
                   Clear search
                 </Button>
               ) : (filter !== 'all' || offset > 0) && (
@@ -1112,7 +1097,7 @@ export function MyLeads({
               })}
             </ol>
           )}
-          {(data.queue_total > pageSize || offset > 0) && (
+          {!error && (data.queue_total > pageSize || offset > 0) && (
             <div className="flex items-center justify-between text-sm">
               <Button
                 variant="outline"
