@@ -1030,6 +1030,7 @@ export function MyLeads({
                             </span>
                           )}
                         </div>
+                        {card.ownerInstruction && <p className="border-primary/40 border-l-2 pl-3 text-sm leading-relaxed break-words"><span className="font-medium">Owner instruction: </span>{card.ownerInstruction}</p>}
                         {card.preview && <p className="border-primary/30 border-l-2 pl-3 text-sm leading-relaxed break-words"><span className="font-medium">Enquiry: </span>{card.preview}</p>}
                         {card.callSummary && card.callSummary !== card.preview && <p className="text-sm break-words"><span className="font-medium">Latest recorded call: </span>{card.callSummary}</p>}
                         {item.latest_call ? (
