@@ -59,7 +59,7 @@ export function AssignSalesDialog({ customers, accountId, onClose, onAssigned }:
         p_contact_ids: customers.map(c => c.id), p_employee_id: employeeId, p_note: note.trim().replace(/\s+/g, ' ') || null,
       });
       if (error) {
-        setError(error.code === 'PGRST202' ? 'Customer assignment database update is missing. Ask the administrator to apply migration 090.' : error.message);
+        setError(error.code === 'PGRST202' ? 'Customer assignment database update is missing. Ask the administrator to apply migration 091.' : error.message);
         return;
       }
       const outcome = data as AssignmentResult;
