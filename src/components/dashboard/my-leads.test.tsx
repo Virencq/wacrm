@@ -195,20 +195,20 @@ describe('browser dialer', () => {
     expect(html).not.toContain('Keypad');
     const close = html.match(/<button\b[^>]*>Close<\/button>/)?.[0];
     expect(close).toBeDefined();
-    expect(close).not.toContain('disabled');
+    expect(close).not.toMatch(/\sdisabled(?:=""|(?=\s|>))/);
   });
   it('allows dismissal when audio is lost but prevents redial until completion', () => {
     const html = panel(42, false, false, true);
     const close = html.match(/<button\b[^>]*>Close<\/button>/)?.[0];
     expect(close).toBeDefined();
-    expect(close).not.toContain('disabled');
+    expect(close).not.toMatch(/\sdisabled(?:=""|(?=\s|>))/);
     expect(html).toContain('Call completion is not yet confirmed');
     expect(html).not.toContain('Call customer');
     expect(html).not.toContain('Keypad');
   });
   it('prevents closing a live call', () => {
     const html = panel(42, false, false);
-    expect(html.match(/<button\b[^>]*>Close<\/button>/)?.[0]).toContain('disabled');
+    expect(html.match(/<button\b[^>]*>Close<\/button>/)?.[0]).toMatch(/\sdisabled(?:=""|(?=\s|>))/);
   });
   it('shows an actionable network timeout and does not expose unknown failure details', () => {
     expect(browserFailureLabel('WEBRTC_CONNECT_TIMEOUT')).toContain('audio network connection timed out');
