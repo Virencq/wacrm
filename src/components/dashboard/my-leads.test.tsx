@@ -7,7 +7,7 @@ vi.mock('react', async (importOriginal) => {
 import { useEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { advancesBrowserCall, CallPanel, MyLeads, type Lead, type PersonalQueue } from './my-leads';
+import { advancesBrowserCall, browserFailureLabel, CallPanel, MyLeads, type Lead, type PersonalQueue } from './my-leads';
 const item: Lead = {
   id: '1',
   title: 'OT table',
@@ -173,9 +173,9 @@ describe('employee lead queue', () => {
 
 describe('browser dialer', () => {
   const caps = {browserAudio: true, browserHangup: true, singleLegBrowser: true, registeredPhone: false};
-  function panel(run: number | null, ending: boolean, finished: boolean) {
+  function panel(run: number | null, ending: boolean, finished: boolean, audioLost = false) {
     const state = [false, run, run ? 'browser' : null, ending ? 'Call ended · saving call details…' : '', false, false, finished,
-      false, false, ending ? null : run ? Date.now() : null, 0, caps, 'browser', ending];
+      false, false, ending ? null : run ? Date.now() : null, 0, caps, 'browser', ending, false, audioLost];
     for (const value of state) vi.mocked(useState).mockReturnValueOnce([value, vi.fn()]);
     return renderToStaticMarkup(<CallPanel id="1" name="Hospital" phone="12345" employeeName="Kamal" close={vi.fn()}
       nextLead={{id:'2',name:'Next hospital',phone:'6789'}} onDialNext={vi.fn()} />);
@@ -193,6 +193,27 @@ describe('browser dialer', () => {
     expect(html).not.toContain('Hang up');
     expect(html).not.toContain('Call customer');
     expect(html).not.toContain('Keypad');
+    const close = html.match(/<button\b[^>]*>Close<\/button>/)?.[0];
+    expect(close).toBeDefined();
+    expect(close).not.toContain('disabled');
+  });
+  it('allows dismissal when audio is lost but prevents redial until completion', () => {
+    const html = panel(42, false, false, true);
+    const close = html.match(/<button\b[^>]*>Close<\/button>/)?.[0];
+    expect(close).toBeDefined();
+    expect(close).not.toContain('disabled');
+    expect(html).toContain('Call completion is not yet confirmed');
+    expect(html).not.toContain('Call customer');
+    expect(html).not.toContain('Keypad');
+  });
+  it('prevents closing a live call', () => {
+    const html = panel(42, false, false);
+    expect(html.match(/<button\b[^>]*>Close<\/button>/)?.[0]).toContain('disabled');
+  });
+  it('shows an actionable network timeout and does not expose unknown failure details', () => {
+    expect(browserFailureLabel('WEBRTC_CONNECT_TIMEOUT')).toContain('audio network connection timed out');
+    expect(browserFailureLabel('PROVIDER_403')).toContain('(403)');
+    expect(browserFailureLabel('unknown details')).toBe('Call failed');
   });
   it('allows the next call after backend confirmation', () => {
     const html = panel(null, false, true);
