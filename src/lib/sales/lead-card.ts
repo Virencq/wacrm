@@ -75,7 +75,8 @@ export function leadCard(input: LeadCardInput) {
     [buyer, company].some(v => !!v && v.toLowerCase() === title.toLowerCase());
   const raw = typeof input.enquiry_notes === 'string' ? input.enquiry_notes.trim() : '';
   const paragraphs = raw.split(/\r?\n\s*\r?\n/).map(clean).filter(Boolean);
-  const first = paragraphs.find(v => !/^(?:call (?:completed|ended|received)|phone enquiry|new lead|no (?:summary|answer|response)|unknown|not recorded|n\/?a)[.! ]*$/i.test(v)) ?? '';
+  const ownerInstruction = paragraphs.filter(v => v.startsWith('Owner instruction: ')).at(-1)?.slice('Owner instruction: '.length) ?? '';
+  const first = paragraphs.find(v => !v.startsWith('Owner instruction: ') && !/^(?:call (?:completed|ended|received)|phone enquiry|new lead|no (?:summary|answer|response)|unknown|not recorded|n\/?a)[.! ]*$/i.test(v)) ?? '';
   const source = recordedTitle ? title : first;
   const previewText = source ? callerText(source) : '';
   const suggestion = generic ? suggestedProduct(previewText) : '';
@@ -127,7 +128,7 @@ export function leadCard(input: LeadCardInput) {
     : input.follow_up_at ? 'Contact customer at the scheduled time.'
     : 'Confirm requirement and schedule the next step.';
   return {
-    heading, useEnquiryHeadline: generic, people, missingCustomer, preview, fullNotes, quote,
+    heading, useEnquiryHeadline: generic && !!preview, people, missingCustomer, preview, fullNotes, quote, ownerInstruction,
     callSummary, recordedAt, staleDays, quoteTotal, quoteValidTill: issued?.valid_till ?? null, quoteExpiry, nextAction,
     phone: input.phone_opted_out_at ? null : input.phone,
   };
