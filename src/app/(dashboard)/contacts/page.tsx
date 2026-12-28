@@ -346,7 +346,7 @@ export default function ContactsPage() {
   function toggleSelectAll() {
     if (loading || !accountId) return;
     if (!allOnPageSelected && !pageFits) {
-      toast.info('Select up to 25 customers at a time.');
+      toast.info(`Select up to ${CONTACT_SELECTION_LIMIT} customers at a time.`);
       return;
     }
     updateSelection(prev => toggleCustomerPage(prev, visibleCustomers));
@@ -355,7 +355,7 @@ export default function ContactsPage() {
   function toggleSelect(contact: ContactWithTags) {
     if (loading || contact.account_id !== accountId) return;
     if (!selected.has(contact.id) && selected.size >= CONTACT_SELECTION_LIMIT) {
-      toast.info('Select up to 25 customers at a time.');
+      toast.info(`Select up to ${CONTACT_SELECTION_LIMIT} customers at a time.`);
       return;
     }
     updateSelection(prev => toggleCustomer(prev, customerSelectionLabel(contact)));
@@ -363,7 +363,7 @@ export default function ContactsPage() {
 
   async function handleBulkDelete() {
     const ids = bulkDeleteIds;
-    if (ids.length === 0 || !accountId) return;
+    if (ids.length === 0 || ids.length > 25 || !accountId) return;
     setDeleting(true);
 
     const { error } = await supabase.from('contacts').delete().eq('account_id', accountId).in('id', ids);
@@ -586,7 +586,7 @@ export default function ContactsPage() {
             <strong>{selected.size} / {CONTACT_SELECTION_LIMIT} selected</strong>
             {offPageCount > 0 && <span className="ml-2 text-xs text-muted-foreground">({offPageCount} from other pages)</span>}
             {selected.size === 0 && <span className="ml-2 text-muted-foreground">Select customers using the checkboxes.</span>}
-            {!allOnPageSelected && !pageFits && <p className="mt-1 text-xs text-muted-foreground">Select individual contacts, up to 25 per assignment, or clear the selection and display 25 per page to select all.</p>}
+            {!allOnPageSelected && !pageFits && <p className="mt-1 text-xs text-muted-foreground">Clear the selection from other pages to select the entire current page, or select individual contacts up to 100.</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -607,7 +607,8 @@ export default function ContactsPage() {
             {selectedOnPage.length > 0 && <GatedButton
               variant="destructive"
               size="sm"
-              disabled={loading}
+              disabled={loading || selectedOnPage.length > 25}
+              title={selectedOnPage.length > 25 ? 'Delete up to 25 contacts at a time' : undefined}
               canAct={canEditSettings}
               gateReason={tGate('reasons.deleteContacts')}
               onClick={() => { setBulkDeleteIds(selectedOnPage.map(c => c.id)); setBulkDeleteOpen(true); }}
