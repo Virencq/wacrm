@@ -55,6 +55,8 @@ import { ContactDetailView } from '@/components/contacts/contact-detail-view';
 import { ImportModal } from '@/components/contacts/import-modal';
 import { CustomFieldsManager } from '@/components/contacts/custom-fields-manager';
 import { useCan } from '@/hooks/use-can';
+import { useAuth } from '@/hooks/use-auth';
+import { AssignSalesDialog } from '@/components/contacts/assign-sales-dialog';
 import { GatedButton } from '@/components/ui/gated-button';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -74,6 +76,8 @@ export default function ContactsPage() {
   const locale = useLocale();
   const tGate = useTranslations('GatedButton');
   const supabase = createClient();
+  const { profile, accountId } = useAuth();
+  const canAssign = profile?.account_role === 'owner' && !!accountId;
   const canEdit = useCan('edit-settings');
   const canEditSettings = useCan('edit-settings');
 
@@ -100,6 +104,10 @@ export default function ContactsPage() {
   // Bulk selection (page-scoped — only the loaded rows are selectable)
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [assignmentCustomers, setAssignmentCustomers] = useState<{ id: string; name: string }[] | null>(null);
+  function openAssignment(rows: ContactWithTags[]) {
+    setAssignmentCustomers(rows.map(c => ({ id: c.id, name: [c.company || c.name, c.phone].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ') || 'Customer' })));
+  }
 
   // All tags for display
   const [tagsMap, setTagsMap] = useState<Record<string, Tag>>({});
@@ -533,6 +541,12 @@ export default function ContactsPage() {
             >
               {t('clearSelection')}
             </Button>
+            {canAssign && (
+              <Button size="sm" onClick={() => openAssignment(contacts.filter(c => selected.has(c.id)))}>
+                <Users className="size-4" />
+                Assign to salesperson
+              </Button>
+            )}
             <GatedButton
               variant="destructive"
               size="sm"
@@ -692,6 +706,12 @@ export default function ContactsPage() {
                           <Pencil className="size-4" />
                           {t('editAction')}
                         </DropdownMenuItem>
+                        {canAssign && (
+                          <DropdownMenuItem onClick={e => { e.stopPropagation(); openAssignment([contact]); }}>
+                            <Users className="size-4" />
+                            Assign to salesperson
+                          </DropdownMenuItem>
+                        )}
                         {canEditSettings && <>
                         <DropdownMenuSeparator className="bg-border" />
                         <DropdownMenuItem
@@ -749,6 +769,12 @@ export default function ContactsPage() {
             </Button>
           </div>
         </div>
+      )}
+
+      {canAssign && accountId && assignmentCustomers && (
+        <AssignSalesDialog customers={assignmentCustomers} accountId={accountId}
+          onClose={() => setAssignmentCustomers(null)}
+          onAssigned={() => setSelected(new Set())} />
       )}
 
       {/* Contact Form Dialog */}
