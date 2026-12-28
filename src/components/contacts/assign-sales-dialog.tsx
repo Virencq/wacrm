@@ -20,7 +20,7 @@ export function AssignSalesDialog({ customers, accountId, onClose, onAssigned }:
   customers: Customer[];
   accountId: string;
   onClose: () => void;
-  onAssigned: () => void;
+  onAssigned: (completedIds: string[]) => void;
 }) {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [employeeId, setEmployeeId] = useState('');
@@ -64,7 +64,8 @@ export function AssignSalesDialog({ customers, accountId, onClose, onAssigned }:
       }
       const outcome = data as AssignmentResult;
       setResult(outcome);
-      onAssigned();
+      const skipped = new Set(outcome.issues.map(issue => issue.contact_id));
+      onAssigned(customers.filter(c => !skipped.has(c.id)).map(c => c.id));
       if (outcome.created + outcome.assigned > 0) toast.success('Customer assignments saved');
     } catch {
       setError('Could not confirm assignment. You can retry safely.');
