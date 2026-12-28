@@ -81,6 +81,19 @@ export function advancesBrowserCall(current: string, next: string): boolean {
     browserCallProgress[next] > (browserCallProgress[current] ?? -1);
 }
 
+export function browserFailureLabel(cause: unknown): string {
+  switch (cause) {
+    case 'WEBRTC_CONNECT_TIMEOUT': return 'Call failed · audio network connection timed out. Try another Wi-Fi network or mobile data.';
+    case 'BROWSER_DISCONNECTED': return 'Call failed · browser audio disconnected.';
+    case 'BROWSER_SIGNALING_ERROR': return 'Call failed · audio signaling error.';
+    case 'INVALID_PROVIDER': return 'Call failed · calling provider configuration is invalid.';
+    case 'STREAM_DISCONNECTED': return 'Call failed · call audio stream disconnected.';
+    default: return typeof cause === 'string' && /^PROVIDER_\d{3}$/.test(cause)
+      ? 'Call failed · calling provider rejected the request (' + cause.slice(9) + ').'
+      : 'Call failed';
+  }
+}
+
 function formatTimer(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -139,13 +152,15 @@ export function CallPanel({
   const [ending, setEnding] = useState(false);
   const browserProgressRef = useRef('');
   const [statusWarning, setStatusWarning] = useState(false);
+  const [audioLost, setAudioLost] = useState(false);
 
-  function observeCallEnd(finalStatus: string) {
+  function observeCallEnd(finalStatus: string, cause?: unknown) {
     endObservedRef.current = true;
     setEnding(true);
+    setAudioLost(false);
     setUncertain(false);
     cleanupBrowserMedia();
-    setStatus((finalStatus === 'no_answer' ? 'Customer did not answer' : finalStatus === 'failed' ? 'Call failed' : 'Call ended') + ' · saving call details…');
+    setStatus((finalStatus === 'no_answer' ? 'Customer did not answer' : finalStatus === 'failed' ? browserFailureLabel(cause) : 'Call ended') + ' · saving call details…');
   }
 
   function fireCallEndedOnce() {
@@ -270,10 +285,10 @@ export function CallPanel({
           employee_answered: 'Employee answered · customer dialing requested',
           completed: 'Call ended',
           no_answer: activeMode === 'browser' ? 'Customer did not answer' : 'No answer',
-          failed: 'Call failed',
+          failed: browserFailureLabel(result.hangup_cause),
           expired: 'Call expired',
         };
-        if (activeMode === 'browser' && result.transport_ended && !result.completed) observeCallEnd(result.status);
+        if (activeMode === 'browser' && result.transport_ended && !result.completed) observeCallEnd(result.status, result.hangup_cause);
         const advanced = activeMode === 'browser' && advancesBrowserCall(browserProgressRef.current, result.status);
         if (advanced && !endObservedRef.current && !result.completed) {
           browserProgressRef.current = result.status;
@@ -289,6 +304,7 @@ export function CallPanel({
         );
         if (result.completed) {
           setStatusWarning(false);
+          setAudioLost(false);
           cleanupBrowserMedia();
           setEnding(false);
           setUncertain(false);
@@ -298,9 +314,9 @@ export function CallPanel({
           return;
         }
       } catch {
-        if (!stopped && !endObservedRef.current) {
+        if (!stopped) {
           if (++failures >= 2) setStatusWarning(true);
-          if (activeMode !== 'browser' || !wsRef.current) setStatus('Status unavailable · retrying');
+          if (!endObservedRef.current && (activeMode !== 'browser' || !wsRef.current)) setStatus('Status unavailable · retrying');
         }
       }
       if (!stopped && Date.now() - started < 36 * 60 * 1000) timer = setTimeout(poll, endObservedRef.current ? 1000 : 3000);
@@ -350,6 +366,7 @@ export function CallPanel({
       const result = await readCallResponse(response);
       if (!response.ok) throw new Error(result.error || 'Hangup not confirmed');
       if (result.completed) {
+        setAudioLost(false);
         cleanupBrowserMedia();
         setEnding(false);
         setUncertain(false);
@@ -358,12 +375,16 @@ export function CallPanel({
         setStatus(activeMode === 'recovery' ? 'Previous call ended. You can dial now.' : 'Call ended');
         if (activeMode !== 'recovery') fireCallEndedOnce();
       } else if (!endObservedRef.current) {
-        if (activeMode === 'browser') cleanupBrowserMedia();
+        if (activeMode === 'browser') {
+          setAudioLost(true);
+          cleanupBrowserMedia();
+        }
         setStatus('Hangup requested · waiting for confirmation…');
         toast.success('Hangup requested. Waiting for provider confirmation.');
       }
     } catch (error) {
       if (activeMode === 'browser' && !endObservedRef.current) {
+        setAudioLost(true);
         cleanupBrowserMedia();
         setStatus('Hangup unconfirmed · checking call status…');
       }
@@ -378,6 +399,7 @@ export function CallPanel({
     endedFiredRef.current = false;
     endObservedRef.current = false;
     browserProgressRef.current = '';
+    setAudioLost(false);
     setStatusWarning(false);
     setEnding(false);
     setCallFinished(false);
@@ -475,7 +497,7 @@ export function CallPanel({
               uncertain: 'Call request uncertain · verify before redialing',
               completed: 'Call ended',
               no_answer: 'Customer did not answer',
-              failed: 'Call failed',
+              failed: browserFailureLabel(msg.hangup_cause),
             };
             if (!msg.completed && advancesBrowserCall(browserProgressRef.current, msg.status)) {
               browserProgressRef.current = msg.status;
@@ -490,12 +512,13 @@ export function CallPanel({
               setUncertain(true);
             }
             if (msg.completed) {
-              observeCallEnd(msg.status);
+              observeCallEnd(msg.status, msg.hangup_cause);
               // Keep the run ID until the authenticated status API confirms completion.
             }
           } else if (msg.type === 'error') {
             toast.error(String(msg.error || 'Calling error'));
             setStatus(String(msg.error || 'Calling error'));
+            setAudioLost(true);
             cleanupBrowserMedia();
             // Poll the run until the backend confirms completion or allow hangup.
           }
@@ -506,12 +529,15 @@ export function CallPanel({
 
       ws.onerror = () => {
         if (wsRef.current !== ws || endObservedRef.current) return;
-        setStatus('Audio connection error');
+        setAudioLost(true);
+        cleanupBrowserMedia();
+        setStatus('Audio connection error · checking call status…');
         toast.error('Could not connect audio gateway.');
       };
 
       ws.onclose = () => {
-        if (pcRef.current === pc) {
+        if (pcRef.current === pc && !endObservedRef.current) {
+          setAudioLost(true);
           cleanupBrowserMedia();
           setStatus('Audio disconnected · checking call status…');
         }
@@ -567,7 +593,28 @@ export function CallPanel({
   }
 
   const inCall = runId !== null;
-  const isBrowserActive = inCall && activeMode === 'browser' && !ending;
+  const isBrowserActive = inCall && activeMode === 'browser' && !ending && !audioLost;
+  const canClose = !busy && (!inCall || ending || (activeMode === 'browser' && audioLost));
+
+  function closePanel() {
+    if (!canClose) return;
+    if (ending) {
+      // The server owns finalization; dismissing the panel must not cancel it.
+      fireCallEndedOnce();
+    } else if (inCall && activeMode === 'browser' && audioLost) {
+      // Audio is gone, but provider completion may be unconfirmed. Request
+      // hangup and let the server's existing active-call guard protect redial.
+      void fetch('/api/sales/softphone/hangup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId }),
+        keepalive: true,
+      }).catch(() => {});
+      toast.warning('Audio disconnected. Hangup confirmation pending; check call history before retrying.');
+    }
+    cleanupBrowserMedia();
+    close();
+  }
 
   return (
     <section
@@ -591,7 +638,7 @@ export function CallPanel({
           <Button size="sm" variant="ghost" aria-expanded={!minimized} onClick={() => setMinimized(v => !v)}>
             {minimized ? 'Expand' : 'Minimize'}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy || inCall} onClick={close}>
+          <Button size="sm" variant="ghost" disabled={!canClose} onClick={closePanel}>
             Close
           </Button>
         </div>
@@ -607,7 +654,8 @@ export function CallPanel({
       </div>
       {employeeName?.trim() && <p className="mt-1 text-xs text-muted-foreground">Calling as {employeeName}</p>}
       {status && <p role="status" className="mt-2 text-sm">{status}</p>}
-      {inCall && statusWarning && !ending && <p role="alert" className="text-xs text-muted-foreground">Call status connection unavailable · retrying automatically.</p>}
+      {inCall && statusWarning && <p role="alert" className="text-xs text-muted-foreground">Call status connection unavailable · retrying automatically.</p>}
+      {inCall && audioLost && !ending && <p role="alert" className="text-xs text-muted-foreground">Audio disconnected. End the call or close this panel to request hangup. Call completion is not yet confirmed.</p>}
       {!minimized && (
         <div className="mt-3 space-y-3">
           {phoneMode === 'checking' && <p role="status" className="text-xs">Checking calling service…</p>}
