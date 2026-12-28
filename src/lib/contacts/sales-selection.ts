@@ -1,4 +1,4 @@
-export const CONTACT_SELECTION_LIMIT = 25;
+export const CONTACT_SELECTION_LIMIT = 100;
 export type SelectedCustomer = { id: string; name: string };
 type ContactIdentity = { id: string; name?: string | null; company?: string | null; phone?: string | null };
 
