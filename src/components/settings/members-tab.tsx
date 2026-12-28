@@ -27,6 +27,7 @@ import {
   Mail,
   MailX,
   Plus,
+  Pencil,
   Trash2,
   UsersRound,
 } from 'lucide-react';
@@ -311,10 +312,60 @@ function ConfigurePhone({ accountId, member }: { accountId: string; member: Memb
   </>;
 }
 
+function RenameMember({ accountId, member, close, done }: {
+  accountId: string; member: Member; close: () => void; done: (name: string) => void;
+}) {
+  const [name, setName] = useState(member.full_name);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  async function save() {
+    if (saving || !name.trim() || name.trim().length > 100 || name.trim() === member.full_name) return;
+    setSaving(true);
+    setError('');
+    try {
+      const result = await createClient().rpc('rename_team_member', {
+        p_account_id: accountId, p_user_id: member.user_id, p_full_name: name.trim(),
+      });
+      if (result.error) {
+        setError(result.error.code === 'PGRST202' ? 'Apply database migration 092 to enable name changes.' : result.error.message);
+        return;
+      }
+      done(result.data as string);
+      toast.success('Team member name updated');
+    } catch {
+      setError('Could not save the name. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !saving) close(); }}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Edit team member name</DialogTitle>
+          <DialogDescription>{member.email || member.full_name} · Login and assigned work stay unchanged.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <label htmlFor="member-display-name" className="text-sm font-medium">Full name</label>
+          <Input id="member-display-name" value={name} maxLength={100} disabled={saving}
+            onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void save(); }} />
+          {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={saving} onClick={close}>Cancel</Button>
+          <Button disabled={saving || !name.trim() || name.trim() === member.full_name} onClick={() => void save()}>
+            {saving ? 'Saving…' : 'Save name'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function MembersTab() {
   const t = useTranslations('Settings.members');
   const tRoles = useTranslations('Settings.roles');
-  const { user, account, accountId, canManageMembers } = useAuth();
+  const { user, account, accountId, accountRole, canManageMembers, refreshProfile } = useAuth();
   const { getPresence, getRow, now } = usePresence();
 
   const [members, setMembers] = useState<Member[]>([]);
@@ -323,6 +374,7 @@ export function MembersTab() {
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [handoff, setHandoff] = useState<Member | null>(null);
+  const [renaming, setRenaming] = useState<Member | null>(null);
   const [removingMember, setRemovingMember] = useState<Member | null>(null);
   const [pendingMemberAction, setPendingMemberAction] = useState<string | null>(
     null,
@@ -554,6 +606,12 @@ export function MembersTab() {
                       inline. Items align to the start on mobile so the
                       role dropdown lines up under the avatar. */}
                   <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                    {accountId && accountRole === 'owner' && (
+                      <Button variant="outline" size="sm" disabled={isBusy} onClick={() => setRenaming(member)}>
+                        <Pencil className="size-3.5" />
+                        Edit name
+                      </Button>
+                    )}
                     {accountId && members.some(m => m.user_id === user?.id && m.role === 'owner') && (member.role === 'owner' || member.role === 'agent') && <ConfigurePhone key={accountId + member.user_id} accountId={accountId} member={member} />}
                     {canManageMembers && !isOwnerRow && !isSelf && member.role !== 'viewer' && (
                       <Button variant="outline" size="sm" disabled={isBusy} onClick={() => setHandoff(member)}>
@@ -680,6 +738,14 @@ export function MembersTab() {
         </div>
       </RequireRole>
 
+      {renaming && accountId && accountRole === 'owner' && (
+        <RenameMember accountId={accountId} member={renaming} close={() => setRenaming(null)}
+          done={newName => {
+            setMembers(prev => prev.map(m => m.user_id === renaming.user_id ? { ...m, full_name: newName } : m));
+            if (renaming.user_id === user?.id) void refreshProfile();
+            setRenaming(null);
+          }} />
+      )}
       {handoff && accountId && canManageMembers && (
         <Handoff accountId={accountId} source={handoff} members={members}
           close={() => setHandoff(null)}
