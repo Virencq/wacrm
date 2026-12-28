@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { SalesActivity } from './owner-performance';
 import { ChevronDown, RefreshCw, PhoneOff, Copy, Ellipsis, Mic, MicOff, Phone, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { acquireCallMicrophone } from '@/lib/sales/call-microphone';
 import { Button } from '@/components/ui/button';
 import { formatCallTime, formatCallDuration } from '@/lib/sales/call-format';
 import { signedInRunLink } from '@/lib/sales/run-link';
@@ -387,10 +388,7 @@ export function CallPanel({
       if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
         throw new Error('This browser does not support WebRTC calling.');
       }
-      const localStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false,
-      });
+      const localStream = await acquireCallMicrophone(navigator.mediaDevices);
       streamRef.current = localStream;
       acquireWakeLock();
 
