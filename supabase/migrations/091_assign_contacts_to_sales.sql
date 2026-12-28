@@ -104,7 +104,7 @@ grant execute on function public.assign_contacts_to_sales(uuid[],uuid,text) to a
 
 -- Reconcile browser caller attribution for databases that recorded the other 090.
 create or replace function public.agentsos_call_v1(a uuid,body jsonb) returns jsonb
-language plpgsql security definer set search_path=pg_catalog,public,pg_temp as $
+language plpgsql security definer set search_path=pg_catalog,public,pg_temp as $$
 declare result jsonb; replay boolean; payload jsonb; dialer uuid;
 begin
  perform pg_advisory_xact_lock(hashtextextended('customer-master:'||a::text,0));
@@ -137,7 +137,7 @@ begin
    end if;
  end if;
  return result;
-end $;
+end $$;
 revoke all on function public.agentsos_call_v1(uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.agentsos_call_v1(uuid,jsonb) to service_role;
 
