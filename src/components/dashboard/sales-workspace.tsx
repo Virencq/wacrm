@@ -214,6 +214,7 @@ export function SalesWorkspace({
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState('');
   const [teamUnavailable, setTeamUnavailable] = useState(false);
   const [hotCount, setHotCount] = useState<number | null>(null);
   const [quoteSummary, setQuoteSummary] = useState<QuoteSummary | null>(null);
@@ -252,7 +253,9 @@ export function SalesWorkspace({
       const args = { p_filter: filter, p_offset: offset };
       const { data: value, error: err } = manager
         ? await supabase.rpc('sales_workspace', { ...args, p_days: days })
-        : await supabase.rpc('my_sales_queue', args);
+        : search.trim()
+          ? await supabase.rpc('search_my_sales_queue', { ...args, p_search: search.trim() })
+          : await supabase.rpc('my_sales_queue', args);
       if (manager && value && !err) {
         const overview = value as Overview;
         const dealIds = overview.queue.map(item => item.id);
@@ -297,16 +300,22 @@ export function SalesWorkspace({
       }
       if (active) setBusy(false);
     }
-    void load().catch(() => {
-      if (active) {
-        setError(true);
-        setBusy(false);
-      }
-    });
+    function run() {
+      void load().catch(() => {
+        if (active) {
+          setError(true);
+          setBusy(false);
+        }
+      });
+    }
+    // Debounce typed searches and invalidate any older in-flight response.
+    const timer = !manager && search.trim() ? setTimeout(run, 250) : null;
+    if (timer === null) run();
     return () => {
       active = false;
+      if (timer !== null) clearTimeout(timer);
     };
-  }, [supabase, accountId, manager, owner, days, filter, offset, version]);
+  }, [supabase, accountId, manager, owner, days, filter, offset, version, search]);
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') refresh();
@@ -319,6 +328,14 @@ export function SalesWorkspace({
     setOffset(0);
     setBusy(true);
     if (filter === nextFilter && offset === 0) refresh();
+  }
+  function changeSearch(nextSearch: string) {
+    if (nextSearch === search) return;
+    // A new search starts across all assigned leads, including older ones.
+    if (!search.trim() && nextSearch.trim()) setFilter('all');
+    setSearch(nextSearch);
+    setOffset(0);
+    setBusy(true);
   }
   function page(nextOffset: number) {
     setOffset(nextOffset);
@@ -451,6 +468,8 @@ export function SalesWorkspace({
           page={page}
           pageSize={PAGE_SIZE}
           version={version}
+          query={search}
+          onSearch={changeSearch}
           heading={heading}
         />
       ) : (
