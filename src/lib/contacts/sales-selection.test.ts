@@ -11,12 +11,18 @@ describe('contact selection across pages', () => {
     expect([...b.keys()]).toEqual(['1','2']);
     expect([...toggleCustomerPage(b, [second]).keys()]).toEqual(['1']);
   });
+  it.each([25, 50, 100])('selects and clears all %i contacts on a page', size => {
+    const page = Array.from({ length: size }, (_, i) => customer(i));
+    const selected = toggleCustomerPage(new Map(), page);
+    expect(selected.size).toBe(size);
+    expect(toggleCustomerPage(selected, page).size).toBe(0);
+  });
   it('does not silently select a partial page or exceed the RPC batch limit', () => {
     const full = Array.from({ length: CONTACT_SELECTION_LIMIT }, (_, i) => customer(i));
     const selected = toggleCustomerPage(new Map(), full);
     expect(selected.size).toBe(CONTACT_SELECTION_LIMIT);
-    expect(toggleCustomer(selected, customer(90))).toBe(selected);
-    expect(toggleCustomerPage(selected, [customer(90), customer(91)])).toBe(selected);
+    expect(toggleCustomer(selected, customer(CONTACT_SELECTION_LIMIT))).toBe(selected);
+    expect(toggleCustomerPage(selected, [customer(CONTACT_SELECTION_LIMIT), customer(CONTACT_SELECTION_LIMIT + 1)])).toBe(selected);
     expect(toggleCustomerPage(selected, full).size).toBe(0);
   });
   it('uses customer identity and avoids repeating a phone-only name', () => {
