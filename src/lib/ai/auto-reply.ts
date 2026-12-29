@@ -1,3 +1,4 @@
+import { automaticCatalogue } from '@/lib/sales/catalogue-service'
 import { supabaseAdmin } from './admin-client'
 import { loadAiConfig } from './config'
 import { buildConversationContext } from './context'
@@ -213,6 +214,16 @@ export async function dispatchInboundToAiReply(
     }
     if (claimed !== true) return
 
+    // Catalogue is optional; a missing migration/Drive setup must not
+    // disrupt ordinary AI replies. Once a send starts, ambiguous delivery
+    // is held for review by the catalogue ledger.
+    try {
+      if (await automaticCatalogue(db, accountId, conversationId, latestUserMessage(messages), 'ai_whatsapp', configOwnerUserId)) return
+    } catch (error) {
+      console.error('[catalogue] automatic delivery unavailable', error)
+      // Preserve the normal reply if catalogue lookup or configuration failed.
+    }
+
     await engineSendText({
       accountId,
       userId: configOwnerUserId,
@@ -266,3 +277,4 @@ async function showTypingIndicator(
     console.warn('[ai auto-reply] typing indicator failed (continuing):', err)
   }
 }
+

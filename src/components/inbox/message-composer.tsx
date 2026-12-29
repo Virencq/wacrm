@@ -54,6 +54,7 @@ import {
 } from "@/components/interactive/interactive-builder";
 import { validateInteractivePayload } from "@/lib/whatsapp/interactive";
 import type { InteractiveMessagePayload, QuickReply } from "@/types";
+import { CataloguePicker } from "./catalogue-picker";
 import { QuickReplyPicker } from "./quick-reply-picker";
 
 /** Media content types an agent can send from the composer. */
@@ -144,6 +145,7 @@ export function MessageComposer({
   const t = useTranslations("Inbox.composer");
   const tGate = useTranslations("GatedButton");
 
+  const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
@@ -554,6 +556,7 @@ export function MessageComposer({
 
   return (
     <div className="border-t border-border bg-card p-3">
+      <CataloguePicker key={conversationId} conversationId={conversationId} open={catalogueOpen} onOpenChange={setCatalogueOpen} />
       {replyTo && (
         <div className="mb-2">
           <ReplyQuote
@@ -654,7 +657,7 @@ export function MessageComposer({
           {/* Attach menu — photo / video / document / voice. */}
           <DropdownMenu>
             <DropdownMenuTrigger
-              disabled={inputsDisabled || busy}
+              disabled={readOnly || busy}
               title={
                 readOnly
                   ? t("readOnlyTitle")
@@ -671,19 +674,22 @@ export function MessageComposer({
               )}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="border-border bg-popover">
-              <DropdownMenuItem onClick={() => imageInputRef.current?.click()}>
+              <DropdownMenuItem onClick={() => setCatalogueOpen(true)}>
+                <FileText className="mr-2 h-4 w-4" /> Catalogue &amp; images
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={inputsDisabled} onClick={() => imageInputRef.current?.click()}>
                 <ImageIcon className="mr-2 h-4 w-4" />
                 {t("photo")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => videoInputRef.current?.click()}>
+              <DropdownMenuItem disabled={inputsDisabled} onClick={() => videoInputRef.current?.click()}>
                 <Video className="mr-2 h-4 w-4" />
                 {t("video")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => documentInputRef.current?.click()}>
+              <DropdownMenuItem disabled={inputsDisabled} onClick={() => documentInputRef.current?.click()}>
                 <FileText className="mr-2 h-4 w-4" />
                 {t("document")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => void startRecording()}>
+              <DropdownMenuItem disabled={inputsDisabled} onClick={() => void startRecording()}>
                 <Mic className="mr-2 h-4 w-4" />
                 {t("voiceNote")}
               </DropdownMenuItem>
@@ -929,3 +935,4 @@ function MediaDraftPreview({
     </div>
   );
 }
+

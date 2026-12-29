@@ -1,3 +1,5 @@
+import { after } from 'next/server';
+import { recordCatalogueRequest, automaticCatalogue } from '@/lib/sales/catalogue-service';
 import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import { validateSalesEvent } from '@/lib/sales/agentsos-event';
@@ -59,10 +61,8 @@ export async function POST(request: Request) {
   try {
     const ctx = await authorize(request);
     if (!ctx) return fail('forbidden', 'Missing sales permissions', 403);
-    const body = validateSalesEvent(
-      await request.json().catch(() => null),
-      ctx.accountId
-    );
+    const raw = await request.json().catch(() => null);
+    const body = validateSalesEvent(raw, ctx.accountId);
     if (!body)
       return fail(
         'bad_request',
@@ -97,8 +97,26 @@ export async function POST(request: Request) {
         503
       );
     }
+    // Catalogue is a side effect of the existing receipt, never part of the
+    // call transaction. A missing catalogue migration must not break calls.
+    const requested = raw?.catalogue_request;
+    if (body.status === 'completed' && body.stage !== 'opt_out' && !data?.phone_opted_out &&
+        typeof requested === 'string' && requested.length <= 2000 && data?.contact_id) {
+      after(async () => {
+        try {
+          const contactId = String(data.contact_id);
+          await recordCatalogueRequest(ctx.supabase,ctx.accountId,contactId,body.event_id,requested);
+          // A call is not a WhatsApp session. No new conversation or free-form
+          // send outside an existing session; preserve request for approval.
+          if (!ctx.scopes.includes('messages:send')) return;
+          const {data:conv} = await ctx.supabase.from('conversations').select('id').eq('account_id',ctx.accountId).eq('contact_id',contactId).maybeSingle();
+          if (conv?.id) await automaticCatalogue(ctx.supabase,ctx.accountId,conv.id,requested,'post_call');
+        } catch (err) { console.error('[catalogue] post-call processing unavailable',err); }
+      });
+    }
     return ok(data);
   } catch (err) {
     return toApiErrorResponse(err);
   }
 }
+

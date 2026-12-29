@@ -456,7 +456,6 @@ export function SalesWorkspace({
     >
       {!manager ? (
         <>
-        <Catalogue accountId={accountId} />
         <MyLeads
           data={personal}
           error={error}
@@ -976,6 +975,7 @@ export function SalesWorkspace({
     </section>
   );
 }
+
 
 
 

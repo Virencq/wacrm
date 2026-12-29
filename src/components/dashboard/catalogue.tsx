@@ -9,6 +9,7 @@ import { catalogueFolderUrl } from '@/lib/sales/catalogue-url';
 
 /** Each workspace manages its own Drive folder; Drive controls file access. */
 export function Catalogue({ accountId, owner = false }: { accountId: string; owner?: boolean }) {
+  const [mode, setMode] = useState('manual');
   const [url, setUrl] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
@@ -23,12 +24,13 @@ export function Catalogue({ accountId, owner = false }: { accountId: string; own
     setInput('');
     void (async () => {
       const { data, error } = await createClient().from('sales_catalogue_settings')
-        .select('folder_url').eq('account_id', accountId).maybeSingle();
+        .select('folder_url,mode').eq('account_id', accountId).maybeSingle();
       if (!active) return;
       if (error) setFailed(true);
       else {
         const safe = data?.folder_url ? catalogueFolderUrl(data.folder_url) : null;
         setUrl(safe);
+        setMode(data?.mode ?? 'manual');
         setInput(safe ?? '');
       }
       setLoading(false);
@@ -42,7 +44,7 @@ export function Catalogue({ accountId, owner = false }: { accountId: string; own
     if (trimmed && !safe) { toast.error('Enter a Google Drive folder link.'); return; }
     setSaving(true);
     try {
-      const { error } = await createClient().from('sales_catalogue_settings').upsert({ account_id: accountId, folder_url: safe });
+      const { error } = await createClient().from('sales_catalogue_settings').upsert({ account_id: accountId, folder_url: safe, mode });
       if (error) throw error;
       setUrl(safe);
       setInput(safe ?? '');
@@ -62,11 +64,16 @@ export function Catalogue({ accountId, owner = false }: { accountId: string; own
         <summary className="cursor-pointer text-sm text-primary underline">{url ? 'Change folder' : 'Set up catalogue'}</summary>
         <div className="mt-2 grid max-w-xl gap-2 rounded-lg border bg-card p-3">
           <label htmlFor="catalogue-folder" className="text-sm font-medium">Google Drive folder link</label>
-          <p className="text-xs text-muted-foreground">Give your sales team access to the folder in Google Drive. Leave blank to remove the link.</p>
+          <p className="text-xs text-muted-foreground">Use a folder containing only customer-shareable files. The server Drive API key requires a link-accessible folder. Leave blank to remove the link.</p>
           <input id="catalogue-folder" type="url" value={input} onChange={event => setInput(event.target.value)} placeholder="https://drive.google.com/drive/folders/…" className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+          <label htmlFor="catalogue-mode" className="text-sm font-medium">Attachment mode</label>
+          <select id="catalogue-mode" value={mode} onChange={e => setMode(e.target.value)} className="rounded-md border bg-background p-2 text-sm">
+            <option value="manual">Manual</option><option value="assisted">AI assisted (agent approves)</option><option value="automatic">Automatic (explicit customer requests)</option>
+          </select>
           <Button size="sm" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save folder'}</Button>
         </div>
       </details>}
     </div>
   );
 }
+
