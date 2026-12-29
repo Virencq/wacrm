@@ -25,6 +25,7 @@ import { rupees } from '@/lib/quotations/pricing';
 import type { Deal, PipelineStage } from '@/types';
 
 import { MyLeads, type LeadFilter, type PersonalQueue } from './my-leads';
+import { Catalogue } from './catalogue';
 type Filter = LeadFilter | 'unassigned';
 type QueueItem = {
   id: string;
@@ -454,6 +455,8 @@ export function SalesWorkspace({
       }
     >
       {!manager ? (
+        <>
+        <Catalogue accountId={accountId} />
         <MyLeads
           data={personal}
           error={error}
@@ -472,8 +475,10 @@ export function SalesWorkspace({
           onSearch={changeSearch}
           heading={heading}
         />
+        </>
       ) : (
         <>
+          {owner && <Catalogue accountId={accountId} owner />}
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold">

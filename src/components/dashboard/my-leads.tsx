@@ -888,7 +888,7 @@ export function MyLeads({
           onDialNext={nextLeadTarget ? () => setDialTarget(nextLeadTarget) : undefined}
         />
       )}
-      <h2 className="sr-only">{heading}{name ? ' · ' + name : ''}</h2>
+      <h2 className="text-lg font-semibold">{heading}{name ? ' · ' + name : ''}</h2>
       {(error || !data) && <Button variant="outline" size="sm" onClick={refresh} disabled={busy}>Refresh</Button>}
       {error && !data ? (
         <p role="alert">
@@ -913,7 +913,7 @@ export function MyLeads({
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm" aria-label="Work queues">
+          <details className="rounded-lg border bg-card p-3"><summary className="cursor-pointer text-sm font-medium">More work queues</summary><div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm" aria-label="Work queues">
             {([
               ['Due now / overdue', data.due, 'due'],
               ['Callbacks later today', data.today, 'today'],
@@ -927,6 +927,7 @@ export function MyLeads({
               </button>
             ))}
           </div>
+          </details>
           {data.target && (
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border px-3 py-2 text-sm" aria-label="My daily targets">
               <span className="font-medium">My daily targets</span>
