@@ -143,6 +143,47 @@ export function CallPanel({
   const [phoneMode, setPhoneMode] = useState<'checking' | 'browser' | 'sip' | 'unavailable' | 'unknown'>('checking');
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ringbackRef = useRef<AudioContext | null>(null);
+  const ringbackNodes = useRef<OscillatorNode[]>([]);
+  const ringbackGain = useRef<GainNode | null>(null);
+
+  function stopRingback() {
+    for (const node of ringbackNodes.current) {
+      try { node.stop(); } catch { /* already stopped */ }
+      node.disconnect();
+    }
+    ringbackNodes.current = [];
+    ringbackGain.current?.disconnect();
+    ringbackGain.current = null;
+  }
+
+  function updateRingback(state: string) {
+    if (state !== 'ringing') { stopRingback(); return; }
+    const ctx = ringbackRef.current;
+    if (!ctx || ctx.state === 'closed' || ringbackNodes.current.length) return;
+    try {
+      const gain = ctx.createGain();
+      // Local output only: never connected to the microphone or peer connection.
+      gain.gain.value = 0;
+      gain.connect(ctx.destination);
+      ringbackGain.current = gain;
+      const tone = ctx.createOscillator();
+      tone.frequency.value = 425;
+      tone.connect(gain);
+      ringbackNodes.current = [tone];
+      const now = ctx.currentTime;
+      // Schedule a double-ring cadence for up to 120 seconds.
+      for (let i = 0; i < 30; i++) {
+        const t = now + i * 4;
+        gain.gain.setValueAtTime(0.10, t);
+        gain.gain.setValueAtTime(0, t + 0.4);
+        gain.gain.setValueAtTime(0.10, t + 0.6);
+        gain.gain.setValueAtTime(0, t + 1);
+      }
+      tone.start();
+      tone.stop(now + 120);
+    } catch { stopRingback(); }
+  }
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -192,6 +233,10 @@ export function CallPanel({
   }
 
   function cleanupBrowserMedia() {
+    stopRingback();
+    const ringback = ringbackRef.current;
+    ringbackRef.current = null;
+    if (ringback) void ringback.close().catch(() => {});
     releaseWakeLock();
     if (wsRef.current) {
       try { wsRef.current.close(); } catch { /* ignore */ }
@@ -292,6 +337,7 @@ export function CallPanel({
         const advanced = activeMode === 'browser' && advancesBrowserCall(browserProgressRef.current, result.status);
         if (advanced && !endObservedRef.current && !result.completed) {
           browserProgressRef.current = result.status;
+          updateRingback(result.status);
           if (result.status === 'answered' || result.status === 'connected') setConnectedAt(prev => prev ?? Date.now());
         }
         if (result.completed || (!endObservedRef.current && (activeMode !== 'browser' || advanced || !wsRef.current))) setStatus(
@@ -321,6 +367,7 @@ export function CallPanel({
       }
       if (!stopped && Date.now() - started < 36 * 60 * 1000) timer = setTimeout(poll, endObservedRef.current ? 1000 : 3000);
       else if (!stopped) {
+        stopRingback();
         setStatus('Status tracking expired. Verify the call history before dialing again.');
         setEnding(false);
         setUncertain(true);
@@ -353,6 +400,10 @@ export function CallPanel({
 
   async function hangup() {
     if (busy || runId === null || ending) return;
+    stopRingback();
+    const ringback = ringbackRef.current;
+    ringbackRef.current = null;
+    if (ringback) void ringback.close().catch(() => {});
     setBusy(true);
     try {
       if (activeMode === 'browser' && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -399,6 +450,14 @@ export function CallPanel({
     endedFiredRef.current = false;
     endObservedRef.current = false;
     browserProgressRef.current = '';
+    // Unlock browser audio during the user's click, before any network await.
+    try {
+      if (typeof AudioContext !== 'undefined') {
+        const ctx = new AudioContext();
+        ringbackRef.current = ctx;
+        void ctx.resume().catch(() => {});
+      }
+    } catch { /* ringback is optional; calling must still work */ }
     setAudioLost(false);
     setStatusWarning(false);
     setEnding(false);
@@ -501,8 +560,10 @@ export function CallPanel({
             };
             if (!msg.completed && advancesBrowserCall(browserProgressRef.current, msg.status)) {
               browserProgressRef.current = msg.status;
+              updateRingback(msg.status);
               setStatus(labels[msg.status] || 'Checking call status…');
             } else if (msg.status === 'uncertain' && !msg.completed) {
+              stopRingback();
               setStatus(labels.uncertain);
             }
             if (msg.status === 'connected' || msg.status === 'answered') {
