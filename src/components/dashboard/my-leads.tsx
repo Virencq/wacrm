@@ -146,8 +146,11 @@ export function CallPanel({
   const ringbackRef = useRef<AudioContext | null>(null);
   const ringbackNodes = useRef<OscillatorNode[]>([]);
   const ringbackGain = useRef<GainNode | null>(null);
+  const ringbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function stopRingback() {
+    if (ringbackTimer.current) clearTimeout(ringbackTimer.current);
+    ringbackTimer.current = null;
     for (const node of ringbackNodes.current) {
       try { node.stop(); } catch { /* already stopped */ }
       node.disconnect();
@@ -172,8 +175,8 @@ export function CallPanel({
       tone.connect(gain);
       ringbackNodes.current = [tone];
       const now = ctx.currentTime;
-      // Schedule a double-ring cadence for up to 120 seconds.
-      for (let i = 0; i < 30; i++) {
+      // Never imply that ringing continues indefinitely if a callback is lost.
+      for (let i = 0; i < 8; i++) {
         const t = now + i * 4;
         gain.gain.setValueAtTime(0.10, t);
         gain.gain.setValueAtTime(0, t + 0.4);
@@ -181,7 +184,11 @@ export function CallPanel({
         gain.gain.setValueAtTime(0, t + 1);
       }
       tone.start();
-      tone.stop(now + 120);
+      tone.stop(now + 32);
+      ringbackTimer.current = setTimeout(() => {
+        stopRingback();
+        setStatus('Ringing confirmation delayed · check call status or hang up.');
+      }, 32000);
     } catch { stopRingback(); }
   }
   const pcRef = useRef<RTCPeerConnection | null>(null);
