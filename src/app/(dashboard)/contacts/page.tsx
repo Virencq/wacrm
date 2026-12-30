@@ -122,6 +122,28 @@ export default function ContactsPage() {
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [bulkDeleteIds, setBulkDeleteIds] = useState<string[]>([]);
   const [assignmentCustomers, setAssignmentCustomers] = useState<SelectedCustomer[] | null>(null);
+  const [unassignAllOpen, setUnassignAllOpen] = useState(false);
+  const [unassigning, setUnassigning] = useState(false);
+  const unassigningRef = useRef(false);
+
+  async function unassignAllOpenLeads() {
+    if (!canAssign || !accountId || unassigningRef.current) return;
+    unassigningRef.current = true;
+    setUnassigning(true);
+    try {
+      const { data, error } = await supabase.rpc('unassign_all_open_sales_leads', { p_account_id: accountId });
+      if (error) throw error;
+      toast.success(`Removed assignments from ${Number(data)} open lead(s).`);
+      updateSelection(() => new Map());
+      setUnassignAllOpen(false);
+      void fetchContacts();
+    } catch {
+      toast.error('Could not remove assignments. Check the database update and try again.');
+    } finally {
+      unassigningRef.current = false;
+      setUnassigning(false);
+    }
+  }
   function updateSelection(update: (items: Map<string, SelectedCustomer>) => Map<string, SelectedCustomer>) {
     setSelection(prev => ({ account: accountId, items: update(prev.account === accountId ? prev.items : new Map()) }));
   }
@@ -604,6 +626,9 @@ export default function ContactsPage() {
                 Assign to salesperson
               </Button>
             )}
+            {canAssign && <Button variant="outline" size="sm" disabled={loading} onClick={() => setUnassignAllOpen(true)}>
+              Unassign all open leads
+            </Button>}
             {selectedOnPage.length > 0 && <GatedButton
               variant="destructive"
               size="sm"
@@ -833,6 +858,23 @@ export default function ContactsPage() {
           onClose={() => setAssignmentCustomers(null)}
           onAssigned={ids => { removeSelected(ids); void fetchContacts(); }} />
       )}
+
+      <Dialog open={unassignAllOpen} onOpenChange={open => { if (!unassigningRef.current) setUnassignAllOpen(open); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unassign all open leads?</DialogTitle>
+            <DialogDescription>
+              This removes every salesperson or owner assignment from all open leads in this workspace, across all contacts and pages. Contacts, lead history, follow-ups and closed deals remain unchanged. Leads will leave employees’ assigned queues.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={unassigning} onClick={() => setUnassignAllOpen(false)}>Cancel</Button>
+            <Button variant="destructive" disabled={unassigning} onClick={() => void unassignAllOpenLeads()}>
+              {unassigning ? 'Removing assignments…' : 'Unassign all open leads'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Contact Form Dialog */}
       <ContactForm
