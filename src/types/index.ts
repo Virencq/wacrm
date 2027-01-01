@@ -296,6 +296,9 @@ export interface MessageReaction {
 }
 
 export interface WhatsAppConfig {
+  connection_mode?: 'cloud_api' | 'coexistence';
+  coexistence_contacts_request_id?: string | null;
+  coexistence_history_request_id?: string | null;
   id: string;
   user_id: string;
   phone_number_id: string;

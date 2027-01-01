@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
-import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
+import { getMediaUrl } from '@/lib/whatsapp/meta-api'
 import { mirrorInboundMedia } from '@/lib/whatsapp/mirror-inbound-media'
 import { normalizePhone } from '@/lib/whatsapp/phone-utils'
 import {
@@ -265,6 +265,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
+  // Persist one-time coexistence deliveries before acknowledging them.
+  try {
+    for (const entry of body.entry ?? []) for (const change of entry.changes ?? []) {
+      if (change.field === 'smb_message_echoes' || change.field === 'history' || change.field === 'smb_app_state_sync') {
+        await processCoexistenceChange(change.field, change.value as unknown as CoexistenceValue)
+      }
+    }
+  } catch (error) {
+    console.error('[webhook] coexistence sync failed:', error)
+    return NextResponse.json({ error: 'Sync processing failed' }, { status: 500 })
+  }
+
   // Process AFTER the response so we ack Meta within their ~20s timeout
   // (a slow ack triggers Meta retries + duplicate inserts), while still
   // guaranteeing the work runs to completion.
@@ -314,7 +326,130 @@ async function resolveAccountForPhoneNumber(
 
 function metaTimestampToIso(timestamp: string): string | null {
   const seconds = Number.parseInt(timestamp, 10)
-  return Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : null
+  return Number.isFinite(seconds) && seconds > 0 && seconds < 253402300800 ? new Date(seconds * 1000).toISOString() : null
+}
+
+type CoexistenceMessage = WhatsAppMessage & {
+  to?: string
+  to_user_id?: string
+  to_parent_user_id?: string
+  edit?: { original_message_id?: string; message?: Partial<WhatsAppMessage> }
+  revoke?: { original_message_id?: string }
+}
+type CoexistenceValue = {
+  metadata?: { phone_number_id?: string; display_phone_number?: string }
+  contacts?: WaContactPayload[]
+  message_echoes?: CoexistenceMessage[]
+  history?: { threads?: { id?: string; context?: {
+    wa_id?: string; user_id?: string; parent_user_id?: string; username?: string
+  }; messages?: CoexistenceMessage[] }[] }[]
+  state_sync?: { action?: string; contact?: {
+    full_name?: string; phone_number?: string; user_id?: string; parent_user_id?: string; username?: string
+  } }[]
+}
+
+async function processCoexistenceChange(field: string, value: CoexistenceValue) {
+  const phoneId = value.metadata?.phone_number_id
+  if (!phoneId) return
+  const db = supabaseAdmin()
+  const { data: configs, error } = await db.from('whatsapp_config')
+    .select('account_id,user_id,access_token,connection_mode,mirror_inbound_media')
+    .eq('phone_number_id', phoneId)
+  if (error) throw error
+  if (configs?.length !== 1 || configs[0].connection_mode !== 'coexistence') return
+  const config = configs[0]
+  const token = decrypt(config.access_token)
+  const identityFor = (phone?: string, userId?: string, parentId?: string, name?: string, username?: string) =>
+    resolveInboundIdentity({ from: phone, from_user_id: userId, from_parent_user_id: parentId },
+      { profile: { name, username } })
+
+  if (field === 'smb_app_state_sync') {
+    for (const item of value.state_sync ?? []) {
+      const c = item.contact
+      if (!c || item.action === 'remove') continue
+      const identity = identityFor(c.phone_number, c.user_id, c.parent_user_id, c.full_name, c.username)
+      if (hasUsableIdentity(identity)) await findOrCreateContact(config.account_id, config.user_id, identity)
+    }
+    return
+  }
+  async function storeMessage(message: CoexistenceMessage, identity: WaIdentity, outbound: boolean, historical = false) {
+    if (!message.id || !hasUsableIdentity(identity)) return
+    const contact = await findOrCreateContact(config.account_id, config.user_id, identity)
+    if (!contact) throw new Error('Could not resolve contact')
+    const thread = await findOrCreateConversation(config.account_id, config.user_id, contact.contact.id)
+    if (!thread) throw new Error('Could not resolve conversation')
+    const conversationId = thread.conversation.id
+    if (message.type === 'edit' || message.type === 'revoke') {
+      const original = message.type === 'edit' ? message.edit?.original_message_id : message.revoke?.original_message_id
+      if (!original) return
+      const patch = message.type === 'revoke'
+        ? { content_text: '[Message deleted]', media_url: null, media_type: null, content_type: 'text' }
+        : await (async () => {
+            const edited = message.edit?.message
+            if (!edited?.type) return null
+            const parsed = await parseMessageContent({ ...edited, id: original, timestamp: message.timestamp } as WhatsAppMessage, token, null)
+            return { content_text: parsed.contentText }
+          })()
+      if (patch) {
+        const { error: updateError } = await db.from('messages').update(patch)
+          .eq('conversation_id', conversationId).eq('message_id', original)
+          .eq('sender_type', outbound ? 'agent' : 'customer')
+        if (updateError) throw updateError
+      }
+      return
+    }
+    const at = metaTimestampToIso(message.timestamp)
+    if (!at) return
+    const parsed = await parseMessageContent(message, token,
+      config.mirror_inbound_media !== false ? { accountId: config.account_id } : null)
+    const allowed = ['text', 'image', 'document', 'audio', 'video', 'location', 'template', 'interactive']
+    const type = allowed.includes(message.type) ? message.type : message.type === 'sticker' ? 'image' : 'text'
+    const { data: inserted, error: insertError } = await db.from('messages').upsert({
+      conversation_id: conversationId, sender_type: outbound ? 'agent' : 'customer',
+      content_type: type, content_text: parsed.contentText, media_url: parsed.mediaUrl,
+      media_type: parsed.mediaType, message_id: message.id, status: 'delivered', created_at: at,
+      is_historical: historical, interactive_reply_id: parsed.interactiveReplyId,
+    }, { onConflict: 'conversation_id,message_id', ignoreDuplicates: true }).select('id')
+    if (insertError) throw insertError
+    if (!inserted?.length) {
+      if (historical && parsed.mediaUrl) {
+        const { error: mediaError } = await db.from('messages').update({
+          media_url: parsed.mediaUrl, media_type: parsed.mediaType,
+          content_type: type, ...(parsed.contentText ? { content_text: parsed.contentText } : {}),
+        }).eq('conversation_id', conversationId).eq('message_id', message.id)
+          .eq('is_historical', true).is('media_url', null)
+        if (mediaError) throw mediaError
+      }
+      return
+    }
+    const { error: previewError } = await db.from('conversations').update({
+      last_message_text: parsed.contentText || `[${message.type}]`, last_message_at: at,
+    }).eq('id', conversationId).or(`last_message_at.is.null,last_message_at.lte.${at}`)
+    if (previewError) throw previewError
+  }
+
+  if (field === 'smb_message_echoes') {
+    for (const message of value.message_echoes ?? []) {
+      const contact = value.contacts?.find(c => (message.to_user_id && c.user_id === message.to_user_id) ||
+        (message.to && c.wa_id === message.to)) ?? (value.contacts?.length === 1 ? value.contacts[0] : undefined)
+      await storeMessage(message, identityFor(message.to ?? contact?.wa_id,
+        message.to_user_id ?? contact?.user_id, message.to_parent_user_id ?? contact?.parent_user_id,
+        contact?.profile?.name, contact?.profile?.username), true)
+    }
+  } else {
+    const business = normalizePhone(value.metadata?.display_phone_number ?? '')
+    for (const message of value.message_echoes ?? []) {
+      await storeMessage(message, identityFor(message.to, message.to_user_id, message.to_parent_user_id), true, true)
+    }
+    for (const chunk of value.history ?? []) for (const thread of chunk.threads ?? []) {
+      const c = thread.context
+      const identity = identityFor(c?.wa_id ?? thread.id, c?.user_id, c?.parent_user_id, undefined, c?.username)
+      for (const message of thread.messages ?? []) {
+        const outbound = !!business && normalizePhone(message.from ?? '') === business
+        await storeMessage(message, identity, outbound, true)
+      }
+    }
+  }
 }
 
 async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
@@ -342,6 +477,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
         continue
       }
 
+      if (change.field === 'smb_message_echoes' || change.field === 'history' || change.field === 'smb_app_state_sync') continue
       const value = change.value
 
       // Handle status updates

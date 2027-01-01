@@ -27,6 +27,7 @@ import {
   phoneNumberBelongsToWaba,
 } from '@/lib/whatsapp/waba-pairing'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
+import { exchangeSignupCode, verifyCoexistence } from '@/lib/whatsapp/coexistence'
 import { resolveVerifyTokenForSave } from '@/lib/whatsapp/verify-token'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { getT } from '@/lib/i18n/translate'
@@ -263,7 +264,31 @@ export async function POST(request: Request) {
     if (!limit.success) return rateLimitResponse(limit)
 
     const body = await request.json()
-    const { phone_number_id, waba_id, access_token, verify_token, pin } = body
+    const { waba_id, verify_token, pin, signup_code } = body
+    let phone_number_id = body.phone_number_id
+    const signup = typeof signup_code === 'string' && signup_code.length > 0
+    let access_token = body.access_token
+    if (signup) {
+      if (!process.env.META_WEBHOOK_VERIFY_TOKEN || !isNumericMetaId(waba_id) || pin || body.signup_event !== 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
+        return NextResponse.json({ error: 'Complete the Business App onboarding flow first' }, { status: 400 })
+      }
+      try {
+        access_token = await exchangeSignupCode(signup_code)
+        if (!phone_number_id) {
+          const numbers = await listWabaPhoneNumbers({ wabaId: waba_id, accessToken: access_token })
+          const eligible: string[] = []
+          for (const number of numbers) {
+            if (await verifyCoexistence(number.id, access_token)) eligible.push(number.id)
+          }
+          if (eligible.length !== 1) {
+            return NextResponse.json({ error: 'Could not identify one eligible Business App number in this account.' }, { status: 400 })
+          }
+          phone_number_id = eligible[0]
+        }
+      } catch {
+        return NextResponse.json({ error: 'Could not verify the Meta signup. Check app settings and retry.' }, { status: 400 })
+      }
+    }
 
     if (!access_token || !phone_number_id) {
       return NextResponse.json(
@@ -391,9 +416,21 @@ export async function POST(request: Request) {
     // rather than null it out.
     const { data: existing } = await supabase
       .from('whatsapp_config')
-      .select('id, registered_at, phone_number_id, verify_token')
+      .select('id, registered_at, phone_number_id, verify_token, connection_mode')
       .eq('account_id', accountId)
       .maybeSingle()
+
+    const samePhone = existing?.phone_number_id === phone_number_id
+    if (signup && existing && !samePhone && body.replace_existing !== true) {
+      return NextResponse.json({ error: 'Confirm replacement of the existing number first.' }, { status: 409 })
+    }
+    const coexistence = signup || (samePhone && existing?.connection_mode === 'coexistence')
+    if (coexistence) {
+      if (pin) return NextResponse.json({ error: 'Do not register a coexistence number with a PIN' }, { status: 400 })
+      let verified = false
+      try { verified = await verifyCoexistence(phone_number_id, access_token) } catch { /* fail closed */ }
+      if (!verified) return NextResponse.json({ error: 'Meta has not confirmed Business App coexistence.' }, { status: 400 })
+    }
 
     // Encrypt sensitive tokens before storing
     let encryptedAccessToken: string
@@ -401,8 +438,8 @@ export async function POST(request: Request) {
     try {
       encryptedAccessToken = encrypt(access_token)
       encryptedVerifyToken = resolveVerifyTokenForSave(
-        verify_token,
-        existing?.verify_token ?? null
+        verify_token || (signup ? process.env.META_WEBHOOK_VERIFY_TOKEN : undefined),
+        samePhone ? existing?.verify_token ?? null : null
       )
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown encryption error'
@@ -427,7 +464,7 @@ export async function POST(request: Request) {
     // when the same number is already registered and no PIN was
     // supplied — re-registering an already-active number with a
     // stale PIN would actually fail and undo the active subscription.
-    let registeredAt: string | null = sameNumber ? existing.registered_at : null
+    let registeredAt: string | null = coexistence ? (existing?.registered_at || new Date().toISOString()) : sameNumber ? existing.registered_at : null
     let registrationError: string | null = null
     let registrationMeta: ReturnType<typeof metaErrorPayload> | null = null
     // True when registration was deliberately skipped because no PIN
@@ -435,7 +472,7 @@ export async function POST(request: Request) {
     // is not a failure, just an incomplete-but-valid save.
     let registrationSkipped = false
 
-    const needsRegistration = !sameNumber || (typeof pin === 'string' && pin.length > 0)
+    const needsRegistration = !coexistence && (!sameNumber || (typeof pin === 'string' && pin.length > 0))
     if (needsRegistration) {
       if (!pin) {
         // No PIN provided. Meta TEST numbers (Developer Console) are
@@ -498,6 +535,8 @@ export async function POST(request: Request) {
     // user through a retry.
     const baseRow = {
       phone_number_id,
+      connection_mode: coexistence ? 'coexistence' : 'cloud_api',
+      ...(!samePhone ? { coexistence_contacts_request_id: null, coexistence_history_request_id: null } : {}),
       waba_id: waba_id || null,
       access_token: encryptedAccessToken,
       verify_token: encryptedVerifyToken,

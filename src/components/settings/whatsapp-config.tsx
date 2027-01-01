@@ -24,6 +24,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
 import { SettingsPanelHead } from './settings-panel-head';
+import { WhatsAppCoexistence } from './whatsapp-coexistence';
 import {
   Accordion,
   AccordionItem,
@@ -548,6 +549,9 @@ export function WhatsAppConfig() {
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
       {/* Main config form */}
       <div className="space-y-6">
+        {canEditSettings && <WhatsAppCoexistence hasConnection={!!config} mode={config?.connection_mode}
+          contactsRequested={!!config?.coexistence_contacts_request_id}
+          historyRequested={!!config?.coexistence_history_request_id} />}
         {/* Corrupted-token reset banner */}
         {showResetBanner && (
           <Alert className="bg-amber-950/40 border-amber-600/40">
