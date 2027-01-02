@@ -86,7 +86,7 @@ export function WhatsAppCoexistence({ onActivated }: { onActivated: () => void }
   if (!settings?.enabled) return notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null
   const current = settings.config
   return <Card>
-    <CardHeader><CardTitle>Keep your WhatsApp Business number</CardTitle><CardDescription>Official Meta coexistence. Connect the Business app and Cloud API using your own Meta app. No Gupshup credentials required.</CardDescription></CardHeader>
+    <CardHeader><CardTitle>Keep your WhatsApp Business number</CardTitle><CardDescription>Official Meta coexistence. Connect the Business app and Cloud API using your own Meta app.</CardDescription></CardHeader>
     <CardContent className="space-y-3">
       {!current && <>
         <p className="text-sm text-muted-foreground">Use an active WhatsApp Business app number. Back up chats first. Meta approval is required; linked devices may be disconnected. History and contacts are optional. Do not use a live API-only Plivo number here.</p>
