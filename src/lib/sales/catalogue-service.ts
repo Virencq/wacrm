@@ -33,7 +33,7 @@ export async function catalogueTarget(db: SupabaseClient, accountId: string, con
   const {data: conv, error} = await db.from('conversations').select('id,contact_id,assigned_agent_id,ai_autoreply_disabled').eq('account_id',accountId).eq('id',conversationId).maybeSingle();
   if (error || !conv) return null;
   const {data: contact, error: contactError} = await db.from('contacts').select('*').eq('id',conv.contact_id).eq('account_id',accountId).maybeSingle();
-  const {data: latest, error: messageError} = await db.from('messages').select('created_at,content_text').eq('conversation_id',conversationId).eq('sender_type','customer').order('created_at',{ascending:false}).limit(1).maybeSingle();
+  const {data: latest, error: messageError} = await db.from('messages').select('created_at,content_text').eq('conversation_id',conversationId).eq('sender_type','customer').is('coexistence_source',null).order('created_at',{ascending:false}).limit(1).maybeSingle();
   if (contactError || messageError || !contact) return null;
   const age = Date.now() - Date.parse(latest?.created_at ?? '');
   return { contactId: conv.contact_id as string, assigned: !!conv.assigned_agent_id, aiDisabled: !!conv.ai_autoreply_disabled, latestText: String(latest?.content_text ?? ''), open: age >= 0 && age < 86400000 && !contact.phone_opted_out_at && !contact.opted_out && !contact.is_opted_out };

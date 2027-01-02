@@ -234,6 +234,7 @@ export type ContentType =
 export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
 export interface Message {
+  coexistence_source?: 'history' | 'phone_echo' | null;
   id: string;
   conversation_id: string;
   sender_type: SenderType;

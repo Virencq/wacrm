@@ -32,6 +32,7 @@ export interface NotifiableMessage {
   id: string;
   conversation_id: string;
   sender_type: SenderType;
+  coexistence_source?: 'history' | 'phone_echo' | null;
   content_type: ContentType;
   content_text?: string | null;
 }
@@ -64,7 +65,7 @@ export function shouldNotifyForMessage(
   msg: NotifiableMessage,
   opts: ShouldNotifyOptions,
 ): boolean {
-  if (msg.sender_type !== "customer") return false;
+  if (msg.sender_type !== "customer" || msg.coexistence_source === "history") return false;
 
   const now = opts.now ?? Date.now();
   for (const [id, at] of opts.seen) {

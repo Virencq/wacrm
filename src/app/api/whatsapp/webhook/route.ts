@@ -17,8 +17,11 @@ import { claimFirstInboundMessage } from '@/lib/conversations/first-inbound'
 import {
   verifyMetaWebhookSignature,
   verifyTokenMatches,
+  signatureMatches,
 } from '@/lib/whatsapp/webhook-signature'
 import { readCappedBody } from '@/lib/whatsapp/webhook-body'
+import { coexistenceSettings, COEXISTENCE_FIELDS } from '@/lib/whatsapp/coexistence'
+import { coexistenceMessages, coexistenceContacts, coexistenceHistoryProgress } from '@/lib/whatsapp/coexistence-events'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
@@ -124,6 +127,7 @@ interface MetaError {
 
 interface WhatsAppWebhookEntry {
   id: string
+  time?: number | string
   changes: Array<{
     value: {
       messaging_product: string
@@ -172,6 +176,10 @@ export async function GET(request: Request) {
       )
     }
 
+    const coexistence = coexistenceSettings()
+    if (coexistence && verifyTokenMatches(coexistence.verifyToken, verifyToken)) {
+      return new Response(challenge, { status: 200, headers: { 'Content-Type': 'text/plain' } })
+    }
     // Fetch all whatsapp configs to check verify tokens
     const { data: configs, error: configError } = await supabaseAdmin()
       .from('whatsapp_config')
@@ -265,6 +273,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
+  // Coexistence events have a separate, exact app signature and a passive
+  // persistence path. Never pass their payloads into the ordinary bot runner.
+  const coex = coexistenceSettings()
+  const coexSigned = !!(coex && signature && signatureMatches(rawBody, signature, coex.appSecret))
+  if (coexSigned) {
+    try {
+      for (const entry of body.entry ?? []) {
+        for (const change of entry.changes ?? []) {
+          if (COEXISTENCE_FIELDS.has(change.field)) await processCoexistenceChange(entry, change)
+        }
+      }
+    } catch {
+      // Retry from Meta; passive inserts are deduplicated. No customer data
+      // or access tokens are written into error logs.
+      return NextResponse.json({ error: 'Coexistence persistence failed' }, { status: 503 })
+    }
+  }
   // Process AFTER the response so we ack Meta within their ~20s timeout
   // (a slow ack triggers Meta retries + duplicate inserts), while still
   // guaranteeing the work runs to completion.
@@ -281,7 +306,7 @@ export async function POST(request: Request) {
   // maxDuration).
   after(async () => {
     try {
-      await processWebhook(body)
+      await processWebhook(body, coexSigned)
     } catch (error) {
       console.error('Error processing webhook:', error)
     }
@@ -290,13 +315,76 @@ export async function POST(request: Request) {
   return NextResponse.json({ status: 'received' }, { status: 200 })
 }
 
+
+/** Coexistence records are passive: no first-inbound, unread, flows,
+ * automation, AI, event delivery, or history-based session opening. */
+async function processCoexistenceChange(entry: WhatsAppWebhookEntry, change: WhatsAppWebhookEntry['changes'][number]) {
+  const db = supabaseAdmin()
+  if (change.field === 'account_update') {
+    const value = change.value as unknown as { event?: string; waba_info?: { waba_id?: string } }
+    if (!['PARTNER_REMOVED','ACCOUNT_OFFBOARDED'].includes(value.event ?? '')) return
+    const waba = value.waba_info?.waba_id ?? (value.event === 'ACCOUNT_OFFBOARDED' ? entry.id : '')
+    const eventTime = Number(entry.time)
+    if (!/^\d+$/.test(waba) || !Number.isFinite(eventTime) || eventTime <= 0 || eventTime > Date.now() / 1000 + 60) return
+    // Preserve data and local metadata, but revoke usable stored credentials.
+    const result = await db.from('whatsapp_config').update({ status: 'disconnected', access_token: encrypt(''), connected_at: null })
+      .eq('coexistence', true).eq('waba_id', waba).lte('connected_at', new Date(eventTime * 1000).toISOString())
+    if (result.error) throw new Error('Lifecycle persistence failed')
+    return
+  }
+  const phoneId = change.value.metadata?.phone_number_id
+  if (!phoneId || !/^\d+$/.test(phoneId)) return
+  const { data: config, error } = await db.from('whatsapp_config').select('*')
+    .eq('phone_number_id', phoneId).eq('waba_id', entry.id).eq('coexistence', true).eq('status','connected').maybeSingle()
+  if (error) throw new Error('Coexistence config unavailable')
+  if (!config) return
+  if (change.field === 'smb_app_state_sync') {
+    if (!config.coexistence_contacts_at) return
+    for (const identity of coexistenceContacts(change.value)) {
+      if (!await findOrCreateContact(config.account_id, config.user_id, identity)) throw new Error('Contact import failed')
+    }
+    return
+  }
+  if (change.field === 'history' && !config.coexistence_history_at) return
+  for (const passive of coexistenceMessages(change.value, change.field, config.connected_at)) {
+    const message = passive.message as unknown as WhatsAppMessage
+    const contact = await findOrCreateContact(config.account_id, config.user_id, passive.identity)
+    if (!contact) throw new Error('Contact resolution failed')
+    const thread = await findOrCreateConversation(config.account_id, config.user_id, contact.contact.id)
+    if (!thread) throw new Error('Conversation resolution failed')
+    const conversationId = thread.conversation.id
+    const createdAt = new Date(Number(message.timestamp) * 1000).toISOString()
+    // Never accept media URLs directly from the webhook. Existing helper
+    // retrieves media by ID via the authenticated Graph API. Historical
+    // media is not copied to the public bucket without separate consent.
+    const content = await parseMessageContent(message, decrypt(config.access_token), null)
+    const contentType = ['text','image','document','audio','video','location','template','interactive'].includes(message.type) ? message.type : message.type === 'sticker' ? 'image' : 'text'
+    const text = content.contentText || (content.mediaUrl ? null : `[${message.type}]`)
+    const saved = await db.from('messages').upsert({ conversation_id: conversationId, sender_type: passive.outbound ? 'agent' : 'customer', content_type: contentType, content_text: text, media_url: content.mediaUrl, media_type: content.mediaType, message_id: message.id, status: 'delivered', created_at: createdAt, coexistence_source: passive.source }, { onConflict: 'conversation_id,message_id', ignoreDuplicates: true })
+    if (saved.error) throw new Error('Passive message persistence failed')
+    const summary = await db.from('conversations').update({ last_message_text: text || `[${message.type}]`, last_message_at: createdAt }).eq('id', conversationId).eq('account_id', config.account_id).or(`last_message_at.is.null,last_message_at.lt.${createdAt}`)
+    if (summary.error) throw new Error('Passive conversation summary failed')
+  }
+  if (change.field === 'history') {
+    const progress = coexistenceHistoryProgress(change.value)
+    if (progress.declined) {
+      const result = await db.from('whatsapp_config').update({ coexistence_history_declined: true }).eq('id', config.id)
+      if (result.error) throw new Error('History status failed')
+    }
+    if (progress.progress !== null) {
+      const result = await db.from('whatsapp_config').update({ coexistence_history_progress: progress.progress }).eq('id', config.id).or(`coexistence_history_progress.is.null,coexistence_history_progress.lt.${progress.progress}`)
+      if (result.error) throw new Error('History progress failed')
+    }
+  }
+}
+
 async function resolveAccountForPhoneNumber(
-  phoneNumberId: string | undefined
+  phoneNumberId: string | undefined, wabaId: string, coexSigned: boolean
 ): Promise<string | null> {
   if (!phoneNumberId) return null
   const { data, error } = await supabaseAdmin()
     .from('whatsapp_config')
-    .select('account_id')
+    .select('account_id,coexistence,status,waba_id')
     .eq('phone_number_id', phoneNumberId)
 
   if (error) {
@@ -309,6 +397,7 @@ async function resolveAccountForPhoneNumber(
     )
     return null
   }
+  if (data[0].coexistence && (!coexSigned || data[0].status !== 'connected' || data[0].waba_id !== wabaId)) return null
   return data[0].account_id
 }
 
@@ -317,11 +406,12 @@ function metaTimestampToIso(timestamp: string): string | null {
   return Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : null
 }
 
-async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
+async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }, coexSigned: boolean) {
   if (!body.entry) return
 
   for (const entry of body.entry) {
     for (const change of entry.changes) {
+      if (COEXISTENCE_FIELDS.has(change.field)) continue
       // Template-lifecycle events (status / quality / components
       // updates from Meta) come in on a different change.field and
       // have a different value shape — route them through the
@@ -347,7 +437,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       // Handle status updates
       if (value.statuses) {
         const statusAccountId = await resolveAccountForPhoneNumber(
-          value.metadata?.phone_number_id
+          value.metadata?.phone_number_id, entry.id, coexSigned
         )
         for (const status of value.statuses) {
           await handleStatusUpdate(status, statusAccountId)
@@ -395,11 +485,15 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       }
 
       const config = configRows[0]
+      if (config.coexistence && (!coexSigned || config.status !== 'connected' || config.waba_id !== entry.id)) continue
 
       const decryptedAccessToken = decrypt(config.access_token)
 
       for (let i = 0; i < value.messages.length; i++) {
         const message = value.messages[i]
+        // Edit/revoke notifications are not a new inbound message. Avoid
+        // ever running flows, automations or AI on these events.
+        if (message.type === 'edit' || message.type === 'revoke') continue
         const contact = value.contacts[i] || value.contacts[0]
 
         await processMessage(

@@ -389,11 +389,16 @@ export async function POST(request: Request) {
     // around), and we need the stored verify_token — the settings form
     // never shows it, so a save that leaves the field blank must keep it
     // rather than null it out.
-    const { data: existing } = await supabase
+    const { data: existing, error: existingError } = await supabase
       .from('whatsapp_config')
-      .select('id, registered_at, phone_number_id, verify_token')
+      .select('*')
       .eq('account_id', accountId)
       .maybeSingle()
+
+    if (existingError) return NextResponse.json({ error: t('whatsappConfig.fetchFailed') }, { status: 503 })
+    if (existing?.coexistence) {
+      return NextResponse.json({ error: "Manage coexistence through the dedicated settings panel; manual registration is not supported." }, { status: 409 })
+    }
 
     // Encrypt sensitive tokens before storing
     let encryptedAccessToken: string
@@ -590,10 +595,16 @@ export async function DELETE() {
   try {
     const { supabase, accountId } = await requireRole('admin')
 
-    const { error: deleteError } = await supabase
-      .from('whatsapp_config')
-      .delete()
-      .eq('account_id', accountId)
+    const { data: existing, error: readError } = await supabase.from('whatsapp_config').select('status,coexistence').eq('account_id', accountId).maybeSingle()
+    if (readError) return NextResponse.json({ error: t('whatsappConfig.deleteFailed') }, { status: 503 })
+    if (existing?.coexistence && existing.status !== 'disconnected') {
+      return NextResponse.json({ error: 'Disconnect the partner in the WhatsApp Business app first. Wait for Meta to confirm disconnection before resetting local settings.' }, { status: 409 })
+    }
+    // Match the observed mode/status to avoid deleting a concurrently activated connection.
+    let deletion = supabase.from('whatsapp_config').delete().eq('account_id', accountId)
+    if (existing) deletion = deletion.eq('coexistence', !!existing.coexistence).eq('status', existing.status)
+    else return NextResponse.json({ success: true })
+    const { error: deleteError } = await deletion
 
     if (deleteError) {
       console.error('Error deleting whatsapp_config:', deleteError)

@@ -19,6 +19,7 @@ const STORED_CONFIG = {
 
 let storedConfig: Omit<typeof STORED_CONFIG, 'registered_at'> & {
   registered_at: string | null
+  coexistence?: boolean
 } | null = null
 
 function makeSupabaseMock() {
@@ -241,6 +242,16 @@ describe('DELETE /api/whatsapp/config', () => {
     expect(configDeletes).toBe(0)
   })
 
+  it('blocks manual reset for active coexistence', async () => {
+    storedConfig = { ...STORED_CONFIG, coexistence: true }
+    expect((await DELETE()).status).toBe(409)
+    expect(configDeletes).toBe(0)
+  })
+  it('allows local reset after verified disconnection', async () => {
+    storedConfig = { ...STORED_CONFIG, coexistence: true, status: 'disconnected' }
+    expect((await DELETE()).status).toBe(200)
+    expect(configDeletes).toBe(1)
+  })
   it('lets an admin reset the configuration', async () => {
     storedConfig = STORED_CONFIG
 

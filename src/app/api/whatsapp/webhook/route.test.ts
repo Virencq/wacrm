@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createHmac } from 'node:crypto'
 
 // Shared, hoisted state the module mocks close over. Reset per test.
 const h = vi.hoisted(() => ({
@@ -38,6 +39,7 @@ const h = vi.hoisted(() => ({
     contactInserts: [] as Record<string, unknown>[],
     /** Patches applied to an existing `contacts` row. */
     contactUpdates: [] as Record<string, unknown>[],
+    passiveConfig: null as Record<string, unknown> | null,
     whatsappConfigLookups: [] as { columns: string; value: unknown }[],
     /** broadcast_recipients row the status webhook targets. */
     broadcastRecipient: null as { id: string; status: string } | null,
@@ -64,6 +66,11 @@ vi.mock('@supabase/supabase-js', () => ({
             select: (columns: string) => ({
               eq: (_column: string, value: unknown) => {
                 h.state.whatsappConfigLookups.push({ columns, value })
+                if (h.state.passiveConfig && value === '123') {
+                  const filters: Record<string, unknown> = {}
+                  const chain = { eq: (key: string, val: unknown) => { filters[key] = val; return chain }, maybeSingle: async () => ({ data: Object.entries(filters).every(([key,val]) => h.state.passiveConfig?.[key] === val) ? h.state.passiveConfig : null, error: null }) }
+                  return chain
+                }
                 return Promise.resolve({
                   data: [
                     {
@@ -96,6 +103,7 @@ vi.mock('@supabase/supabase-js', () => ({
             }),
             update: () => ({
               eq: () => ({
+                eq: () => ({ or: async () => ({ error: null }) }),
                 is: () => ({
                   select: () => {
                     h.state.firstInboundClaims++
@@ -252,9 +260,10 @@ vi.mock('@/lib/contacts/dedupe', () => ({
   isUniqueViolation: () => false,
 }))
 
-vi.mock('@/lib/whatsapp/webhook-signature', () => ({
-  verifyMetaWebhookSignature: () => true,
-}))
+vi.mock('@/lib/whatsapp/webhook-signature', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/whatsapp/webhook-signature')>()
+  return { ...actual, verifyMetaWebhookSignature: (raw: string, sig: string | null) => sig === 'sha256=stub' || actual.verifyMetaWebhookSignature(raw, sig) }
+})
 vi.mock('@/lib/whatsapp/template-webhook', () => ({
   isTemplateWebhookField: (field: string) =>
     field.startsWith('message_template_'),
@@ -379,6 +388,7 @@ beforeEach(() => {
   h.state.contactInserts = []
   h.state.contactUpdates = []
   h.state.whatsappConfigLookups = []
+  h.state.passiveConfig = null
   h.state.broadcastRecipient = null
   h.state.recipientUpdates = []
   mockFindExistingContact.mockResolvedValue({
@@ -1176,7 +1186,7 @@ describe('status webhook: scoped to the receiving number', () => {
     await runStatusWebhook(DELIVERED)
 
     expect(h.state.whatsappConfigLookups).toEqual([
-      { columns: 'account_id', value: 'pn-1' },
+      { columns: 'account_id,coexistence,status,waba_id', value: 'pn-1' },
     ])
     expect(h.applyMessageStatus).toHaveBeenCalledWith(
       expect.anything(),
@@ -1227,5 +1237,48 @@ describe('inbound webhook: first_inbound_message fires once', () => {
     h.state.messageUpsertResult = []
     await runWebhook()
     expect(h.state.firstInboundClaims).toBe(0)
+  })
+})
+
+describe('coexistence webhook: signed passive history', () => {
+  const secret = 'synthetic-secret-123'
+  beforeEach(() => {
+    vi.stubEnv('META_COEXISTENCE_ENABLED','true')
+    vi.stubEnv('META_APP_ID','12345')
+    vi.stubEnv('META_COEXISTENCE_CONFIG_ID','23456')
+    vi.stubEnv('META_APP_SECRET',secret + ',other-app-secret')
+    vi.stubEnv('META_COEXISTENCE_APP_SECRET',secret)
+    vi.stubEnv('META_COEXISTENCE_VERIFY_TOKEN','synthetic-verify')
+    h.state.passiveConfig = { id:'cfg-coex',account_id:'acc-1',user_id:'user-1',access_token:'enc',waba_id:'456',coexistence:true,status:'connected',connected_at:new Date().toISOString(),coexistence_history_at:new Date().toISOString() }
+  })
+  afterEach(() => vi.unstubAllEnvs())
+  async function history(signingSecret: string, wabaId='456') {
+    const body=JSON.stringify({entry:[{id:wabaId,changes:[{field:'history',value:{metadata:{phone_number_id:'123',display_phone_number:'+918000000000'},history:[{threads:[{id:'15551230000',messages:[{...TEXT_MESSAGE,timestamp:String(Math.floor(Date.now()/1000)-60)}]}]}]}}]}]})
+    const request=new Request('http://localhost/api/whatsapp/webhook',{method:'POST',headers:{'x-hub-signature-256':'sha256='+createHmac('sha256',signingSecret).update(body).digest('hex')},body})
+    const result=await POST(request) as unknown as {init:{status:number}}
+    for(const cb of h.state.afterCallbacks) await cb()
+    return result.init.status
+  }
+  it('stores history without first inbound claims, unread or automation',async()=>{
+    expect(await history(secret)).toBe(200)
+    expect(h.state.upsertCalls).toHaveLength(1)
+    expect(h.state.upsertCalls[0].row).toMatchObject({coexistence_source:'history',sender_type:'customer',conversation_id:'conv-1',message_id:'wamid.TEST1'})
+    expect(h.state.firstInboundClaims).toBe(0)
+    expect(h.state.rpcCalls).toHaveLength(0)
+    expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+    expect(h.dispatchWebhookEvent).not.toHaveBeenCalled()
+  })
+  it('rejects an invalid signature and does not process another app or WABA',async()=>{
+    expect(await history('invalid-secret')).toBe(401)
+    expect(await history('other-app-secret')).toBe(200)
+    expect(await history(secret,'999')).toBe(200)
+    expect(h.state.upsertCalls).toHaveLength(0)
+  })
+  it('does not import before explicit consent',async()=>{
+    h.state.passiveConfig!.coexistence_history_at=null
+    expect(await history(secret)).toBe(200)
+    expect(h.state.upsertCalls).toHaveLength(0)
   })
 })
